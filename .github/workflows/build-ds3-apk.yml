@@ -1,0 +1,87 @@
+name: Build DS3 Android Test APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Checkout Bloodborne-Android fork
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential clang lld cmake ninja-build pkg-config \
+            python3 python3-pil python3-pip curl unzip zip \
+            zlib1g-dev libzstd-dev openjdk-17-jdk git-lfs
+
+      - name: Apply minimal DS3 (CUSA03388 01.00) build patches
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          # 1. Allow building without Bloodborne's icon0.dds
+          p = Path("tools/android/build_frontend.sh")
+          t = p.read_text()
+          t = t.replace(
+              "if os.environ.get('BB_RUNTIME_ARCHIVE') and not icon.exists():\n    raise SystemExit('Release build needs the user-owned game icon at game/CUSA03173/sce_sys/icon0.dds')",
+              "if False:\n    pass"
+          )
+          p.write_text(t)
+
+          # 2. Skip Bloodborne 1.09 binary patches (create empty patch-parts dir)
+          p = Path("tools/android/build_release_runtime.py")
+          t = p.read_text()
+          t = t.replace(
+              "if not EBOOT.exists():\n        raise SystemExit(f'The game patches are compiled from the 1.09 eboot: {EBOOT} is missing')\n    subprocess.run([sys.executable, str(TOOLS / 'build_patch_parts.py'), '--out', str(stage / 'patch-parts'),\n                    '--eboot', str(EBOOT)], check=True)",
+              "(stage / 'patch-parts').mkdir(parents=True, exist_ok=True)"
+          )
+          p.write_text(t)
+
+          # 3. Allow Dark Souls III CUSA03388 v01.00 in game_check.cpp
+          p = Path("tools/android/prepare/game_check.cpp")
+          t = p.read_text()
+          t = t.replace(
+              '"CUSA03023"};',
+              '"CUSA03023", "CUSA03388"};'
+          )
+          t = t.replace(
+              'if (image_hash == SUPPORTED_IMAGE) {',
+              'if (!is_int("TITLE_ID") && title == "CUSA03388") return std::nullopt;\n    if (image_hash == SUPPORTED_IMAGE) {'
+          )
+          p.write_text(t)
+          PY
+
+      - name: Build Bionic NDK dependencies
+        run: bash tools/android/build_bionic_deps.sh
+
+      - name: Build native Bionic runtime
+        run: bash tools/android/build_bionic.sh
+
+      - name: Build Android PKG tool
+        run: bash tools/android/build_pkg_tool.sh android
+
+      - name: Build test APK
+        env:
+          BB_TEST_BUILD: "1"
+          BB_APK_NAME: "DS3-Android-Test"
+        run: bash tools/android/build_release_apk.sh
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DS3-Android-Test-APK
+          path: out/release/*.apk
+          retention-days: 7
+          
