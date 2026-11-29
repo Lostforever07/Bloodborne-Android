@@ -24,7 +24,7 @@ jobs:
           sudo apt-get install -y \
             build-essential clang lld cmake ninja-build pkg-config \
             python3 python3-pil python3-pip curl unzip zip \
-            zlib1g-dev libzstd-dev openjdk-17-jdk git-lfs
+            zlib1g-dev libzstd-dev libboost-dev openjdk-17-jdk git-lfs
 
       - name: Install Android NDK 29.0.14206865 & SDK 35
         run: |
@@ -38,14 +38,15 @@ jobs:
           ln -sfn "$SDK_DIR" .local-deps/android/sdk
           echo "BB_ANDROID_SDK=$SDK_DIR" >> "$GITHUB_ENV"
 
-      - name: Cache Bionic deps & sysroot
-        uses: actions/cache@v4
+      - name: Restore Bionic deps & headers cache
+        id: cache-bionic
+        uses: actions/cache/restore@v4
         with:
           path: |
             .local-deps/root
-            .local-deps/bionic
-            out/bionic-deps
-          key: bionic-deps-v2-${{ hashFiles('tools/android/build_bionic_deps.sh', 'tools/android/fetch_arm64_sysroot.py') }}
+            .local-deps/android/bionic-prefix
+            .local-deps/android/host-tools
+          key: bionic-deps-v3-${{ hashFiles('tools/android/build_bionic_deps.sh') }}
 
       - name: Apply minimal DS3 (CUSA03388 01.00) build patches
         run: |
@@ -82,15 +83,52 @@ jobs:
               'if (!is_int("TITLE_ID") && title == "CUSA03388") return std::nullopt;\n    if (image_hash == SUPPORTED_IMAGE) {'
           )
           p.write_text(t)
+
+          # 4. Use all 4 GitHub runner cores instead of taskset -c 2-23
+          p = Path("tools/android/build_bionic.sh")
+          t = p.read_text()
+          t = t.replace("taskset -c 2-23 ", "")
+          p.write_text(t)
           PY
 
-      - name: Fetch ARM64 header-only sysroot
-        run: python3 tools/android/fetch_arm64_sysroot.py --out .local-deps/root
+      - name: Install header-only C++ deps (magic_enum, robin-map, VMA, Boost)
+        run: |
+          PREFIX="$PWD/.local-deps/root/usr"
+          if [[ ! -d "$PREFIX/share/cmake/magic_enum" ]]; then
+            mkdir -p "$PREFIX/include" "$PREFIX/share/cmake" /tmp/hdr-deps
+            ln -sfn /usr/include/boost "$PREFIX/include/boost"
+            git clone --depth 1 --branch v0.9.7 https://github.com/Neargye/magic_enum.git /tmp/hdr-deps/magic_enum
+            cmake -S /tmp/hdr-deps/magic_enum -B /tmp/hdr-deps/magic_enum/build -DCMAKE_INSTALL_PREFIX="$PREFIX" -DMAGIC_ENUM_OPT_BUILD_EXAMPLES=OFF -DMAGIC_ENUM_OPT_BUILD_TESTS=OFF
+            cmake --install /tmp/hdr-deps/magic_enum/build
+            git clone --depth 1 --branch v1.3.0 https://github.com/Tessil/robin-map.git /tmp/hdr-deps/robin-map
+            cmake -S /tmp/hdr-deps/robin-map -B /tmp/hdr-deps/robin-map/build -DCMAKE_INSTALL_PREFIX="$PREFIX"
+            cmake --install /tmp/hdr-deps/robin-map/build
+            git clone --depth 1 --branch v3.2.1 https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git /tmp/hdr-deps/vma
+            cmake -S /tmp/hdr-deps/vma -B /tmp/hdr-deps/vma/build -DCMAKE_INSTALL_PREFIX="$PREFIX"
+            cmake --install /tmp/hdr-deps/vma/build
+            if [[ -d "$PREFIX/lib/cmake" ]]; then
+              cp -rn "$PREFIX/lib/cmake/"* "$PREFIX/share/cmake/" || true
+            fi
+            rm -rf /tmp/hdr-deps
+          fi
+          ls -la "$PREFIX/share/cmake/"
 
       - name: Build Bionic NDK dependencies
         run: bash tools/android/build_bionic_deps.sh
 
+      - name: Save Bionic deps & headers cache
+        if: steps.cache-bionic.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .local-deps/root
+            .local-deps/android/bionic-prefix
+            .local-deps/android/host-tools
+          key: bionic-deps-v3-${{ hashFiles('tools/android/build_bionic_deps.sh') }}
+
       - name: Build native Bionic runtime
+        env:
+          BB_JOBS: "4"
         run: bash tools/android/build_bionic.sh
 
       - name: Build Android PKG tool
