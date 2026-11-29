@@ -38,6 +38,15 @@ jobs:
           ln -sfn "$SDK_DIR" .local-deps/android/sdk
           echo "BB_ANDROID_SDK=$SDK_DIR" >> "$GITHUB_ENV"
 
+      - name: Cache Bionic deps & sysroot
+        uses: actions/cache@v4
+        with:
+          path: |
+            .local-deps/root
+            .local-deps/bionic
+            out/bionic-deps
+          key: bionic-deps-v1-${{ hashFiles('tools/android/build_bionic_deps.sh', 'tools/android/fetch_arm64_sysroot.py') }}
+
       - name: Apply minimal DS3 (CUSA03388 01.00) build patches
         run: |
           python3 - <<'PY'
@@ -74,6 +83,9 @@ jobs:
           )
           p.write_text(t)
           PY
+
+      - name: Fetch ARM64 header-only sysroot
+        run: python3 tools/android/fetch_arm64_sysroot.py
 
       - name: Build Bionic NDK dependencies
         run: bash tools/android/build_bionic_deps.sh
