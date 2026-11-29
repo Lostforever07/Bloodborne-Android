@@ -45,7 +45,7 @@ jobs:
             .local-deps/root
             .local-deps/bionic
             out/bionic-deps
-          key: bionic-deps-v1-${{ hashFiles('tools/android/build_bionic_deps.sh', 'tools/android/fetch_arm64_sysroot.py') }}
+          key: bionic-deps-v2-${{ hashFiles('tools/android/build_bionic_deps.sh', 'tools/android/fetch_arm64_sysroot.py') }}
 
       - name: Apply minimal DS3 (CUSA03388 01.00) build patches
         run: |
@@ -85,7 +85,7 @@ jobs:
           PY
 
       - name: Fetch ARM64 header-only sysroot
-        run: run: python3 tools/android/fetch_arm64_sysroot.py --out .local-deps/root
+        run: python3 tools/android/fetch_arm64_sysroot.py --out .local-deps/root
 
       - name: Build Bionic NDK dependencies
         run: bash tools/android/build_bionic_deps.sh
@@ -108,6 +108,3 @@ jobs:
           name: DS3-Android-Test-APK
           path: out/release/*.apk
           retention-days: 7
-
-
-          
