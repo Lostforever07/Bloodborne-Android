@@ -85,7 +85,7 @@ jobs:
           PY
 
       - name: Fetch ARM64 header-only sysroot
-        run: python3 tools/android/fetch_arm64_sysroot.py
+        run: run: python3 tools/android/fetch_arm64_sysroot.py --out .local-deps/root
 
       - name: Build Bionic NDK dependencies
         run: bash tools/android/build_bionic_deps.sh
