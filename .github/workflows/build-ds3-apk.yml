@@ -10,7 +10,7 @@ jobs:
     steps:
       - name: Free disk space on runner
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h
 
       - name: Checkout Bloodborne-Android fork
@@ -25,6 +25,18 @@ jobs:
             build-essential clang lld cmake ninja-build pkg-config \
             python3 python3-pil python3-pip curl unzip zip \
             zlib1g-dev libzstd-dev openjdk-17-jdk git-lfs
+
+      - name: Install Android NDK 29.0.14206865 & SDK 35
+        run: |
+          SDK_DIR="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          SDKMGR=$(which sdkmanager 2>/dev/null || find "$SDK_DIR/cmdline-tools" -name sdkmanager | head -n 1)
+          yes | "$SDKMGR" --sdk_root="$SDK_DIR" \
+            "ndk;29.0.14206865" \
+            "build-tools;35.0.0" \
+            "platforms;android-35"
+          mkdir -p .local-deps/android
+          ln -sfn "$SDK_DIR" .local-deps/android/sdk
+          echo "BB_ANDROID_SDK=$SDK_DIR" >> "$GITHUB_ENV"
 
       - name: Apply minimal DS3 (CUSA03388 01.00) build patches
         run: |
