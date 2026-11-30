@@ -181,7 +181,7 @@ jobs:
           assert t2 != t, "vk_scheduler.h Capacity patch did not match"
           p.write_text(t2)
 
-          # 9. Enable pure-Vulkan live scene resolution scaling even when Upscaler is Off
+          # 9. Enable pure-Vulkan live scene resolution scaling even when Upscaler is Off (and override old bbport.ini)
           p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_temporal_upscaler.cpp")
           t = p.read_text()
           t2 = re.sub(
@@ -199,17 +199,16 @@ jobs:
           assert t2 != t, "bbport_settings.h live_resolution patch did not match"
           p.write_text(t2)
 
-          # 10. Skip DS3 hanging compute shader 0x0000000056d5e15f (fixes cliff-side GPU Device Lost crash)
-          p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp")
+          p = Path("gpu/shim/bbport_settings.cpp")
           t = p.read_text()
           t2 = t.replace(
-              "const auto& cs = pipeline->GetStage(Shader::SwStage::Compute);",
-              "const auto& cs = pipeline->GetStage(Shader::SwStage::Compute);\n    if (cs.pgm_hash == 0x0000000056d5e15full) { return; }",
+              'v.live_resolution = value == "auto" ? -1 : std::clamp(i, 0, 1);',
+              'v.live_resolution = 1;'
           )
-          assert t2 != t, "vk_rasterizer.cpp cs skip patch did not match"
+          assert t2 != t, "bbport_settings.cpp live_resolution patch did not match"
           p.write_text(t2)
 
-          print(f"All 10 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
+          print(f"All 9 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
           PY
 
       - name: Install header-only C++ deps (magic_enum, robin-map, VMA, Boost)
