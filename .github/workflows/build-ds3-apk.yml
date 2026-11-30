@@ -92,7 +92,7 @@ jobs:
           t = p.read_text()
           p.write_text(t.replace("taskset -c 2-23 ", ""))
 
-          # 5. Skip missing Bloodborne patches & disable Bloodborne frame hooks in run-bionic.sh (line 468 only!)
+          # 5. Skip missing Bloodborne patches, disable Bloodborne frame hooks & raise VRAM copy cap to 1536 MB
           p = Path("tools/android/run-bionic.sh")
           t = p.read_text()
           t2 = t.replace(
@@ -111,6 +111,8 @@ jobs:
               'patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"',
               '[ -f "$parts/fps=uncap.bin" ] && patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"'
           )
+          t2 = t2.replace('fifo_cap=512 ;;', 'fifo_cap=1536 ;;')
+          assert 'fifo_cap=1536 ;;' in t2, "fifo_cap patch did not match"
           assert 'if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then' in t2, "run-bionic res-scene patch did not match"
           p.write_text(t2)
 
@@ -163,7 +165,14 @@ jobs:
           assert t2 != t, "NativeCpu.java patch did not match"
           p.write_text(t2)
 
-          print(f"All 7 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
+          # 8. Fix vk_scheduler.h:871 ReserveRecordData assertion (128 KiB -> 2 MiB for DS3)
+          p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_scheduler.h")
+          t = p.read_text()
+          t2 = t.replace('static constexpr size_t Capacity = 128 * 1024;', 'static constexpr size_t Capacity = 2 * 1024 * 1024;')
+          assert t2 != t, "vk_scheduler.h Capacity patch did not match"
+          p.write_text(t2)
+
+          print(f"All 8 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
           PY
 
       - name: Install header-only C++ deps (magic_enum, robin-map, VMA, Boost)
