@@ -50,6 +50,15 @@ jobs:
             .local-deps/android/host-tools
           key: bionic-deps-v3-${{ hashFiles('tools/android/build_bionic_deps.sh') }}
 
+      - name: Restore persistent signing keystore
+        id: cache-keystore
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .local-deps/android/ds3-dev.keystore
+            .local-deps/android/ds3-dev.pass
+          key: ds3-keystore-v1
+
       - name: Apply minimal DS3 (CUSA03388 01.00) build patches
         run: |
           python3 - <<'PY'
@@ -116,7 +125,7 @@ jobs:
           assert 'if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then' in t2, "run-bionic res-scene patch did not match"
           p.write_text(t2)
 
-          # 6. Universal 11-char PS4 NID matcher across all src/runtime*.c (direct checks + struct tables + import_names.inc)
+          # 6. Universal 11-char PS4 NID matcher across all src/runtime*.c
           rh = Path("src/runtime.h")
           rht = rh.read_text()
           helper = (
@@ -138,7 +147,6 @@ jobs:
               t2, n = re.subn(r'\bstrcmp\(', 'bb_nid_cmp(', t)
               if n:
                   cfile.write_text(t2)
-                  print(f"Universal NID cmp patch: {cfile} ({n} strcmp calls)")
                   total_nid_patches += n
           assert total_nid_patches > 20, f"Expected >20 strcmp patches, got {total_nid_patches}"
 
@@ -172,7 +180,24 @@ jobs:
           assert t2 != t, "vk_scheduler.h Capacity patch did not match"
           p.write_text(t2)
 
-          print(f"All 8 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
+          # 9. Enable pure-Vulkan live scene resolution scaling (SceneTargets::SetSize) for DS3
+          p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_temporal_upscaler.cpp")
+          t = p.read_text()
+          t2 = t.replace(
+              "    if (!scaled_session) {\n        scene_targets.SetSize(",
+              "    if (true) {\n        scene_targets.SetSize(",
+          )
+          assert t2 != t, "vk_temporal_upscaler.cpp SetSize patch did not match"
+          p.write_text(t2)
+
+          p = Path("gpu/shim/bbport_settings.h")
+          t = p.read_text()
+          t2 = t.replace("std::atomic<int> live_resolution{0};", "std::atomic<int> live_resolution{1};")
+          t2 = t2.replace("int startup_live_resolution = 0;", "int startup_live_resolution = 1;")
+          assert t2 != t, "bbport_settings.h live_resolution patch did not match"
+          p.write_text(t2)
+
+          print(f"All 9 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
           PY
 
       - name: Install header-only C++ deps (magic_enum, robin-map, VMA, Boost)
@@ -228,15 +253,26 @@ jobs:
           BB_JOBS: "4"
         run: bash tools/android/build_bionic.sh
 
-      - name: Generate test signing keystore
+      - name: Generate persistent signing keystore (once)
         run: |
           mkdir -p .local-deps/android
-          keytool -genkeypair -storetype PKCS12 \
-            -keystore "$PWD/.local-deps/android/ds3-dev.keystore" \
-            -storepass android -keypass android \
-            -alias ds3dev -dname 'CN=DS3 Android Dev' \
-            -keyalg RSA -keysize 2048 -validity 10000
-          printf 'android' > "$PWD/.local-deps/android/ds3-dev.pass"
+          if [[ ! -f "$PWD/.local-deps/android/ds3-dev.keystore" ]]; then
+            keytool -genkeypair -storetype PKCS12 \
+              -keystore "$PWD/.local-deps/android/ds3-dev.keystore" \
+              -storepass android -keypass android \
+              -alias ds3dev -dname 'CN=DS3 Android Dev' \
+              -keyalg RSA -keysize 2048 -validity 10000
+            printf 'android' > "$PWD/.local-deps/android/ds3-dev.pass"
+          fi
+
+      - name: Save persistent signing keystore
+        if: steps.cache-keystore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .local-deps/android/ds3-dev.keystore
+            .local-deps/android/ds3-dev.pass
+          key: ds3-keystore-v1
 
       - name: Build test APK
         env:
