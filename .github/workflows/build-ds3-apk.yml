@@ -115,14 +115,19 @@ jobs:
           fi
           ls -la "$PREFIX/share/cmake/"
 
-      - name: Fetch ps4-pkg-tools source
+      - name: Fetch ps4-pkg-tools source (exact matching commit)
         run: |
-          if [[ ! -d .local-deps/src/ps4-pkg-tools ]]; then
-            mkdir -p .local-deps/src
-            git clone --recursive https://github.com/xXJSONDeruloXx/ps4-pkg-tools.git .local-deps/src/ps4-pkg-tools
-            git -C .local-deps/src/ps4-pkg-tools checkout 45baeda
-            git -C .local-deps/src/ps4-pkg-tools submodule update --init --recursive
-          fi
+          rm -rf .local-deps/src/ps4-pkg-tools
+          mkdir -p .local-deps/src
+          git clone https://github.com/xXJSONDeruloXx/ps4-pkg-tools.git .local-deps/src/ps4-pkg-tools
+          for c in $(git -C .local-deps/src/ps4-pkg-tools rev-list -n 25 HEAD); do
+            git -C .local-deps/src/ps4-pkg-tools checkout -q "$c"
+            if patch --dry-run -p1 -d .local-deps/src/ps4-pkg-tools < tools/android/pkg-tool-patches/0001-byte-progress-and-64-bit-offsets.patch >/dev/null 2>&1; then
+              echo "Matched ps4-pkg-tools commit: $c"
+              break
+            fi
+          done
+          git -C .local-deps/src/ps4-pkg-tools submodule update --init --recursive
 
       - name: Build Bionic NDK dependencies
         run: bash tools/android/build_bionic_deps.sh
@@ -142,13 +147,23 @@ jobs:
           BB_JOBS: "4"
         run: bash tools/android/build_bionic.sh
 
-      - name: Build Android PKG tool
-        run: bash tools/android/build_pkg_tool.sh android
+      - name: Generate test signing keystore
+        run: |
+          mkdir -p .local-deps/android
+          keytool -genkeypair -storetype PKCS12 \
+            -keystore "$PWD/.local-deps/android/ds3-dev.keystore" \
+            -storepass android -keypass android \
+            -alias ds3dev -dname 'CN=DS3 Android Dev' \
+            -keyalg RSA -keysize 2048 -validity 10000
+          printf 'android' > "$PWD/.local-deps/android/ds3-dev.pass"
 
       - name: Build test APK
         env:
           BB_TEST_BUILD: "1"
           BB_APK_NAME: "DS3-Android-Test"
+          BB_KEYSTORE: "${{ github.workspace }}/.local-deps/android/ds3-dev.keystore"
+          BB_KEYSTORE_PASS_FILE: "${{ github.workspace }}/.local-deps/android/ds3-dev.pass"
+          BB_KEY_ALIAS: "ds3dev"
         run: bash tools/android/build_release_apk.sh
 
       - name: Upload APK artifact
