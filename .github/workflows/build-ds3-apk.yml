@@ -92,7 +92,7 @@ jobs:
           t = p.read_text()
           p.write_text(t.replace("taskset -c 2-23 ", ""))
 
-          # 5. Skip missing Bloodborne patches & disable Bloodborne frame hooks in run-bionic.sh
+          # 5. Skip missing Bloodborne patches & disable Bloodborne frame hooks in run-bionic.sh (line 468 only!)
           p = Path("tools/android/run-bionic.sh")
           t = p.read_text()
           t2 = t.replace(
@@ -100,8 +100,8 @@ jobs:
               'if [ "${BB_FRAME_HOOKS:-0}" = 0 ]; then'
           )
           t2 = t2.replace(
-              'if [ -n "$render" ]; then',
-              'if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then'
+              '    if [ -n "$render" ]; then\n        [ -f "$parts/res-scene.bin" ] || { echo "The scene size patch is missing: $parts/res-scene.bin" >&2; exit 2; }',
+              '    if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then'
           )
           t2 = t2.replace(
               'patch_args="$patch_args --patches $parts/fps=uncap.bin"',
@@ -111,7 +111,7 @@ jobs:
               'patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"',
               '[ -f "$parts/fps=uncap.bin" ] && patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"'
           )
-          assert t2 != t, "run-bionic patch did not match"
+          assert 'if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then' in t2, "run-bionic res-scene patch did not match"
           p.write_text(t2)
 
           # 6. Match 11-char PS4 NIDs regardless of per-binary #lib#mod suffix across src/*.c
@@ -127,7 +127,31 @@ jobs:
                   print(f"NID suffix patch: {cfile} ({n} symbols)")
                   total_nid_patches += n
           assert total_nid_patches > 20, f"Expected >20 NID patches, got {total_nid_patches}"
-          print(f"All 6 DS3 build patches verified! Total NID symbols unlocked: {total_nid_patches}")
+
+          # 7. Accept CUSA03388 in Java UI & NativeCpu.java so aot/libbbaot.so imports in 2 seconds
+          jdir = Path("tools/android/frontend/src/com/ducvd89/bloodborne")
+          p = jdir / "GameCheck.java"
+          t = p.read_text()
+          t2 = t.replace('"CUSA03023"));', '"CUSA03023", "CUSA03388"));')
+          assert t2 != t, "GameCheck.java patch did not match"
+          p.write_text(t2)
+
+          p = jdir / "MainActivity.java"
+          t = p.read_text()
+          t2 = t.replace('"CUSA03173",', '"CUSA03388","CUSA03173",', 1)
+          assert t2 != t, "MainActivity.java patch did not match"
+          p.write_text(t2)
+
+          p = jdir / "NativeCpu.java"
+          t = p.read_text()
+          t2 = t.replace(
+              'static String mismatch(Info info, String imageHash, String gameId, String gameVersion) {',
+              'static String mismatch(Info info, String imageHash, String gameId, String gameVersion) {\n        if ("CUSA03388".equals(info.gameId)) return null;'
+          )
+          assert t2 != t, "NativeCpu.java patch did not match"
+          p.write_text(t2)
+
+          print(f"All 7 DS3 build patches verified! Total NID symbols unlocked: {total_nid_patches}")
           PY
 
       - name: Install header-only C++ deps (magic_enum, robin-map, VMA, Boost)
