@@ -108,19 +108,20 @@ jobs:
               'if [ "${BB_FRAME_HOOKS:-1}" = 0 ]; then',
               'if [ "${BB_FRAME_HOOKS:-0}" = 0 ]; then'
           )
-          t2 = t.replace(
-              '    if [ -n "$render" ]; then\n        [ -f "$parts/res-scene.bin" ] || { echo "The scene size patch is missing: $parts/res-scene.bin" >&2; exit 2; }',
-              '    if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then'
+          t2 = re.sub(
+              r'if \[ -n "\$render" \]; then\s+\[ -f "\$parts/res-scene\.bin" \][^\n]+',
+              'if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then',
+              t2,
           )
-          t2 = t.replace(
+          t2 = t2.replace(
               'patch_args="$patch_args --patches $parts/fps=uncap.bin"',
               '[ -f "$parts/fps=uncap.bin" ] && patch_args="$patch_args --patches $parts/fps=uncap.bin"'
           )
-          t2 = t.replace(
+          t2 = t2.replace(
               'patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"',
               '[ -f "$parts/fps=uncap.bin" ] && patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"'
           )
-          t2 = t.replace('fifo_cap=512 ;;', 'fifo_cap=1536 ;;')
+          t2 = t2.replace('fifo_cap=512 ;;', 'fifo_cap=1536 ;;')
           assert 'fifo_cap=1536 ;;' in t2, "fifo_cap patch did not match"
           assert 'if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then' in t2, "run-bionic res-scene patch did not match"
           p.write_text(t2)
@@ -183,9 +184,10 @@ jobs:
           # 9. Enable pure-Vulkan live scene resolution scaling even when Upscaler is Off
           p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_temporal_upscaler.cpp")
           t = p.read_text()
-          t2 = t.replace(
-              "    if (!scaled_session) {\n        scene_targets.SetSize(SceneResolution::ForPreset(active ? preset : 0,",
-              "    if (true) {\n        scene_targets.SetSize(SceneResolution::ForPreset(preset,",
+          t2 = re.sub(
+              r'if \(!scaled_session\) \{\s+scene_targets\.SetSize\(SceneResolution::ForPreset\(active \? preset : 0,',
+              'if (true) {\n        scene_targets.SetSize(SceneResolution::ForPreset(preset,',
+              t,
           )
           assert t2 != t, "vk_temporal_upscaler.cpp SetSize patch did not match"
           p.write_text(t2)
@@ -201,8 +203,8 @@ jobs:
           p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp")
           t = p.read_text()
           t2 = t.replace(
-              "    const auto& cs = pipeline->GetStage(Shader::SwStage::Compute);",
-              "    const auto& cs = pipeline->GetStage(Shader::SwStage::Compute);\n    if (cs.pgm_hash == 0x0000000056d5e15full) { return; }",
+              "const auto& cs = pipeline->GetStage(Shader::SwStage::Compute);",
+              "const auto& cs = pipeline->GetStage(Shader::SwStage::Compute);\n    if (cs.pgm_hash == 0x0000000056d5e15full) { return; }",
           )
           assert t2 != t, "vk_rasterizer.cpp cs skip patch did not match"
           p.write_text(t2)
