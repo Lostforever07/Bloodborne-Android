@@ -25,7 +25,8 @@ jobs:
             build-essential clang lld cmake ninja-build pkg-config \
             python3 python3-pil python3-pip curl unzip zip \
             zlib1g-dev libzstd-dev libboost-dev glslang-tools spirv-tools \
-            openjdk-17-jdk git-lfs
+                     openjdk-17-jdk git-lfs ripgrep
+
           sudo sed -i '1i #include <exception>' /usr/include/boost/asio/execution/detail/as_invocable.hpp /usr/include/boost/asio/execution/detail/as_receiver.hpp
 
       - name: Install Android NDK 29.0.14206865 & SDK 35
