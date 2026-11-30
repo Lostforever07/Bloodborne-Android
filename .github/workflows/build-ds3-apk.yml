@@ -1,3 +1,4 @@
+
 name: Build DS3 Android Test APK
 
 on:
@@ -7,6 +8,7 @@ jobs:
   build-apk:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+
     steps:
       - name: Free disk space on runner
         run: |
@@ -26,18 +28,24 @@ jobs:
             python3 python3-pil python3-pip curl unzip zip \
             zlib1g-dev libzstd-dev libboost-dev glslang-tools spirv-tools \
             openjdk-17-jdk git-lfs ripgrep
-          sudo sed -i '1i #include <exception>' /usr/include/boost/asio/execution/detail/as_invocable.hpp /usr/include/boost/asio/execution/detail/as_receiver.hpp
+
+          sudo sed -i '1i #include <exception>' \
+            /usr/include/boost/asio/execution/detail/as_invocable.hpp \
+            /usr/include/boost/asio/execution/detail/as_receiver.hpp
 
       - name: Install Android NDK 29.0.14206865 & SDK 35
         run: |
           SDK_DIR="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
           SDKMGR=$(which sdkmanager 2>/dev/null || find "$SDK_DIR/cmdline-tools" -name sdkmanager | head -n 1)
+
           yes | "$SDKMGR" --sdk_root="$SDK_DIR" \
             "ndk;29.0.14206865" \
             "build-tools;35.0.0" \
             "platforms;android-35"
+
           mkdir -p .local-deps/android
           ln -sfn "$SDK_DIR" .local-deps/android/sdk
+
           echo "BB_ANDROID_SDK=$SDK_DIR" >> "$GITHUB_ENV"
 
       - name: Restore Bionic deps & headers cache
@@ -50,109 +58,190 @@ jobs:
             .local-deps/android/host-tools
           key: bionic-deps-v3-${{ hashFiles('tools/android/build_bionic_deps.sh') }}
 
-      - name: Apply minimal DS3 (CUSA03388 01.00) build patches
+      - name: Apply minimal DS3 build patches
         run: |
           python3 - <<'PY'
           import re
           from pathlib import Path
 
-          # 1. Allow building without Bloodborne's icon0.dds
+          # 1. Allow building without Bloodborne icon0.dds
           p = Path("tools/android/build_frontend.sh")
           t = p.read_text()
-          t2 = re.sub(r"raise SystemExit\(['\"]Release build needs the user-owned game icon[^)]+\)", "pass", t)
-          assert t2 != t, "icon patch did not match"
+
+          t2 = re.sub(
+              r"raise SystemExit\(['\"]Release build needs the user-owned game icon[^)]+\)",
+              "pass",
+              t
+          )
+
+          assert t2 != t, "Icon patch did not match"
           p.write_text(t2)
 
-          # 2. Skip Bloodborne 1.09 binary patches (create empty patch-parts dir)
+          # 2. Skip Bloodborne-specific executable patches
           p = Path("tools/android/build_release_runtime.py")
           t = p.read_text()
-          t2 = re.sub(r"raise SystemExit\(f'The game patches are compiled[^)]+\)", "pass", t)
+
+          t2 = re.sub(
+              r"raise SystemExit\(f'The game patches are compiled[^)]+\)",
+              "pass",
+              t
+          )
+
           t2 = re.sub(
               r"subprocess\.run\(\[sys\.executable, str\(TOOLS / 'build_patch_parts\.py'\).*?check=True\)",
               "(stage / 'patch-parts').mkdir(parents=True, exist_ok=True)",
               t2,
               flags=re.S,
           )
-          assert t2 != t, "eboot patch did not match"
+
+          assert t2 != t, "Runtime patch did not match"
           p.write_text(t2)
 
-          # 3. Allow Dark Souls III CUSA03388 v01.00 in game_check.cpp
+          # 3. Allow DS3 CUSA03388 in game_check.cpp
           p = Path("tools/android/prepare/game_check.cpp")
           t = p.read_text()
-          t2 = t.replace('"CUSA03023"};', '"CUSA03023", "CUSA03388"};')
+
+          t2 = t.replace(
+              '"CUSA03023"};',
+              '"CUSA03023", "CUSA03388"};'
+          )
+
           t2 = t2.replace(
               'if (image_hash == SUPPORTED_IMAGE) {',
               'if (!is_int("TITLE_ID") && title == "CUSA03388") return std::nullopt;\n    if (image_hash == SUPPORTED_IMAGE) {'
           )
-          assert t2 != t, "game_check patch did not match"
+
+          assert t2 != t, "Game check patch did not match"
           p.write_text(t2)
 
-          # 4. Use all 4 GitHub runner cores instead of taskset -c 2-23
+          # 4. Remove taskset CPU restriction
           p = Path("tools/android/build_bionic.sh")
           t = p.read_text()
+
           p.write_text(t.replace("taskset -c 2-23 ", ""))
 
-          # 5. Skip missing Bloodborne patches & disable Bloodborne frame hooks in run-bionic.sh
+          # 5. Patch run-bionic.sh
           p = Path("tools/android/run-bionic.sh")
           t = p.read_text()
-          t2 = t.replace(
-              'if [ "${BB_FRAME_HOOKS:-1}" = 0 ]; then',
-              'if [ "${BB_FRAME_HOOKS:-0}" = 0 ]; then'
-          )
-          t2 = t2.replace(
-              'if [ -n "$render" ]; then',
-              'if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then'
-          )
-          t2 = t2.replace(
-              'patch_args="$patch_args --patches $parts/fps=uncap.bin"',
-              '[ -f "$parts/fps=uncap.bin" ] && patch_args="$patch_args --patches $parts/fps=uncap.bin"'
-          )
-          t2 = t2.replace(
-              'patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"',
-              '[ -f "$parts/fps=uncap.bin" ] && patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"'
-          )
-          assert t2 != t, "run-bionic patch did not match"
-          p.write_text(t2)
-          print("All 5 DS3 build patches verified!")
+
+          replacements = {
+              'if [ "${BB_FRAME_HOOKS:-1}" = 0 ]; then':
+              'if [ "${BB_FRAME_HOOKS:-0}" = 0 ]; then',
+
+              'if [ -n "$render" ]; then':
+              'if [ -n "${render:-}" ] && [ -n "${parts:-}" ] && [ -f "${parts}/res-scene.bin" ]; then',
+
+              'patch_args="$patch_args --patches $parts/fps=uncap.bin"':
+              'if [ -n "${parts:-}" ] && [ -f "${parts}/fps=uncap.bin" ]; then patch_args="$patch_args --patches ${parts}/fps=uncap.bin"; fi',
+
+              'patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"':
+              'if [ -n "${parts:-}" ] && [ -f "${parts}/fps=uncap.bin" ]; then patch_args="$patch_args --fallback-patches ${parts}/fps=uncap.bin"; fi',
+          }
+
+          for old, new in replacements.items():
+              if old in t:
+                  t = t.replace(old, new)
+                  print("Patched:", old)
+              else:
+                  print("WARNING: Pattern not found:", old)
+
+          assert t != p.read_text(), "run-bionic.sh was not modified"
+          p.write_text(t)
+
+          print("All DS3 build patches applied.")
           PY
 
-      - name: Install header-only C++ deps (magic_enum, robin-map, VMA, Boost)
+      - name: Validate shell scripts
+        run: |
+          echo "Checking launcher syntax..."
+
+          bash -n tools/android/run-bionic.sh
+          bash -n tools/android/build_bionic.sh
+          bash -n tools/android/build_bionic_deps.sh
+          bash -n tools/android/build_release_apk.sh
+
+          echo "Shell syntax validation passed."
+
+          echo "Checking remaining parts references..."
+          grep -nE '\$parts|\$\{parts' tools/android/run-bionic.sh || true
+
+      - name: Install header-only C++ dependencies
         run: |
           PREFIX="$PWD/.local-deps/root/usr"
+
           if [[ ! -d "$PREFIX/share/cmake/magic_enum" ]]; then
             mkdir -p "$PREFIX/include" "$PREFIX/share/cmake" /tmp/hdr-deps
+
             ln -sfn /usr/include/boost "$PREFIX/include/boost"
-            git clone --depth 1 --branch v0.9.7 https://github.com/Neargye/magic_enum.git /tmp/hdr-deps/magic_enum
-            cmake -S /tmp/hdr-deps/magic_enum -B /tmp/hdr-deps/magic_enum/build -DCMAKE_INSTALL_PREFIX="$PREFIX" -DMAGIC_ENUM_OPT_BUILD_EXAMPLES=OFF -DMAGIC_ENUM_OPT_BUILD_TESTS=OFF
+
+            git clone --depth 1 --branch v0.9.7 \
+              https://github.com/Neargye/magic_enum.git \
+              /tmp/hdr-deps/magic_enum
+
+            cmake -S /tmp/hdr-deps/magic_enum \
+              -B /tmp/hdr-deps/magic_enum/build \
+              -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+              -DMAGIC_ENUM_OPT_BUILD_EXAMPLES=OFF \
+              -DMAGIC_ENUM_OPT_BUILD_TESTS=OFF
+
             cmake --install /tmp/hdr-deps/magic_enum/build
-            git clone --depth 1 --branch v1.3.0 https://github.com/Tessil/robin-map.git /tmp/hdr-deps/robin-map
-            cmake -S /tmp/hdr-deps/robin-map -B /tmp/hdr-deps/robin-map/build -DCMAKE_INSTALL_PREFIX="$PREFIX"
+
+            git clone --depth 1 --branch v1.3.0 \
+              https://github.com/Tessil/robin-map.git \
+              /tmp/hdr-deps/robin-map
+
+            cmake -S /tmp/hdr-deps/robin-map \
+              -B /tmp/hdr-deps/robin-map/build \
+              -DCMAKE_INSTALL_PREFIX="$PREFIX"
+
             cmake --install /tmp/hdr-deps/robin-map/build
-            git clone --depth 1 --branch v3.2.1 https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git /tmp/hdr-deps/vma
-            cmake -S /tmp/hdr-deps/vma -B /tmp/hdr-deps/vma/build -DCMAKE_INSTALL_PREFIX="$PREFIX"
+
+            git clone --depth 1 --branch v3.2.1 \
+              https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git \
+              /tmp/hdr-deps/vma
+
+            cmake -S /tmp/hdr-deps/vma \
+              -B /tmp/hdr-deps/vma/build \
+              -DCMAKE_INSTALL_PREFIX="$PREFIX"
+
             cmake --install /tmp/hdr-deps/vma/build
+
             if [[ -d "$PREFIX/lib/cmake" ]]; then
               cp -rn "$PREFIX/lib/cmake/"* "$PREFIX/share/cmake/" || true
             fi
+
             rm -rf /tmp/hdr-deps
           fi
+
           ls -la "$PREFIX/share/cmake/"
 
-      - name: Fetch ps4-pkg-tools source (skip optional progress patch)
+      - name: Fetch ps4-pkg-tools source
         run: |
           rm -rf .local-deps/src/ps4-pkg-tools
+
           bash tools/recomp/shared/pkg-tool/fetch-ps4-pkg-tools.sh
+
           if [[ ! -d .local-deps/src/ps4-pkg-tools ]]; then
-            FOUND=$(find .local-deps tools/recomp/.local-deps -maxdepth 4 -type d -name "ps4-pkg-tools*" 2>/dev/null | head -n 1)
+            FOUND=$(find .local-deps tools/recomp/.local-deps \
+              -maxdepth 4 -type d -name "ps4-pkg-tools*" \
+              2>/dev/null | head -n 1)
+
+            if [[ -z "$FOUND" ]]; then
+              echo "ERROR: ps4-pkg-tools source not found"
+              exit 1
+            fi
+
             mkdir -p .local-deps/src
             ln -sfn "$PWD/$FOUND" .local-deps/src/ps4-pkg-tools
           fi
+
           for pf in tools/android/pkg-tool-patches/*.patch; do
             : > "$pf"
           done
 
       - name: Build Bionic NDK dependencies
-        run: bash tools/android/build_bionic_deps.sh
+        run: |
+          bash tools/android/build_bionic_deps.sh
 
       - name: Save Bionic deps & headers cache
         if: steps.cache-bionic.outputs.cache-hit != 'true'
@@ -167,16 +256,23 @@ jobs:
       - name: Build native Bionic runtime
         env:
           BB_JOBS: "4"
-        run: bash tools/android/build_bionic.sh
+        run: |
+          bash tools/android/build_bionic.sh
 
       - name: Generate test signing keystore
         run: |
           mkdir -p .local-deps/android
+
           keytool -genkeypair -storetype PKCS12 \
             -keystore "$PWD/.local-deps/android/ds3-dev.keystore" \
-            -storepass android -keypass android \
-            -alias ds3dev -dname 'CN=DS3 Android Dev' \
-            -keyalg RSA -keysize 2048 -validity 10000
+            -storepass android \
+            -keypass android \
+            -alias ds3dev \
+            -dname 'CN=DS3 Android Dev' \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000
+
           printf 'android' > "$PWD/.local-deps/android/ds3-dev.pass"
 
       - name: Build test APK
@@ -186,7 +282,8 @@ jobs:
           BB_KEYSTORE: "${{ github.workspace }}/.local-deps/android/ds3-dev.keystore"
           BB_KEYSTORE_PASS_FILE: "${{ github.workspace }}/.local-deps/android/ds3-dev.pass"
           BB_KEY_ALIAS: "ds3dev"
-        run: bash tools/android/build_release_apk.sh
+        run: |
+          bash tools/android/build_release_apk.sh
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
