@@ -115,17 +115,22 @@ jobs:
           fi
           ls -la "$PREFIX/share/cmake/"
 
-      - name: Fetch ps4-pkg-tools source via built-in script
+      - name: Fetch ps4-pkg-tools source & sync matching patch
         run: |
           rm -rf .local-deps/src/ps4-pkg-tools
           bash tools/recomp/shared/pkg-tool/fetch-ps4-pkg-tools.sh
           if [[ ! -d .local-deps/src/ps4-pkg-tools ]]; then
             FOUND=$(find .local-deps tools/recomp/.local-deps -maxdepth 4 -type d -name "ps4-pkg-tools*" 2>/dev/null | head -n 1)
-            echo "Found ps4-pkg-tools at: $FOUND"
             mkdir -p .local-deps/src
             ln -sfn "$PWD/$FOUND" .local-deps/src/ps4-pkg-tools
           fi
-          ls -la .local-deps/src/ps4-pkg-tools
+          if ls tools/recomp/shared/pkg-tool/patches/*.patch >/dev/null 2>&1; then
+            rm -f tools/android/pkg-tool-patches/*.patch
+            cp tools/recomp/shared/pkg-tool/patches/*.patch tools/android/pkg-tool-patches/
+          fi
+          for pf in tools/android/pkg-tool-patches/*.patch; do
+            patch --dry-run -p1 -d .local-deps/src/ps4-pkg-tools < "$pf"
+          done
 
       - name: Build Bionic NDK dependencies
         run: bash tools/android/build_bionic_deps.sh
