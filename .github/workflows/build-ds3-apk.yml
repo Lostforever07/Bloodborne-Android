@@ -115,6 +115,15 @@ jobs:
           fi
           ls -la "$PREFIX/share/cmake/"
 
+      - name: Fetch ps4-pkg-tools source
+        run: |
+          if [[ ! -d .local-deps/src/ps4-pkg-tools ]]; then
+            mkdir -p .local-deps/src
+            git clone --recursive https://github.com/xXJSONDeruloXx/ps4-pkg-tools.git .local-deps/src/ps4-pkg-tools
+            git -C .local-deps/src/ps4-pkg-tools checkout 45baeda
+            git -C .local-deps/src/ps4-pkg-tools submodule update --init --recursive
+          fi
+
       - name: Build Bionic NDK dependencies
         run: bash tools/android/build_bionic_deps.sh
 
