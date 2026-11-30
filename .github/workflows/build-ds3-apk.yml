@@ -10,8 +10,8 @@ jobs:
     steps:
       - name: Free disk space on runner
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h
+                 sudo sed -i '1i #include <exception>' /usr/include/boost/asio/execution/detail/as_invocable.hpp /usr/include/boost/asio/execution/detail/as_receiver.hpp
+
 
       - name: Checkout Bloodborne-Android fork
         uses: actions/checkout@v4
