@@ -25,8 +25,7 @@ jobs:
             build-essential clang lld cmake ninja-build pkg-config \
             python3 python3-pil python3-pip curl unzip zip \
             zlib1g-dev libzstd-dev libboost-dev glslang-tools spirv-tools \
-                     openjdk-17-jdk git-lfs ripgrep
-
+            openjdk-17-jdk git-lfs ripgrep
           sudo sed -i '1i #include <exception>' /usr/include/boost/asio/execution/detail/as_invocable.hpp /usr/include/boost/asio/execution/detail/as_receiver.hpp
 
       - name: Install Android NDK 29.0.14206865 & SDK 35
@@ -92,7 +91,29 @@ jobs:
           p = Path("tools/android/build_bionic.sh")
           t = p.read_text()
           p.write_text(t.replace("taskset -c 2-23 ", ""))
-          print("All 4 DS3 build patches verified!")
+
+          # 5. Skip missing Bloodborne patches & disable Bloodborne frame hooks in run-bionic.sh
+          p = Path("tools/android/run-bionic.sh")
+          t = p.read_text()
+          t2 = t.replace(
+              'if [ "${BB_FRAME_HOOKS:-1}" = 0 ]; then',
+              'if [ "${BB_FRAME_HOOKS:-0}" = 0 ]; then'
+          )
+          t2 = t2.replace(
+              'if [ -n "$render" ]; then',
+              'if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then'
+          )
+          t2 = t2.replace(
+              'patch_args="$patch_args --patches $parts/fps=uncap.bin"',
+              '[ -f "$parts/fps=uncap.bin" ] && patch_args="$patch_args --patches $parts/fps=uncap.bin"'
+          )
+          t2 = t2.replace(
+              'patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"',
+              '[ -f "$parts/fps=uncap.bin" ] && patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"'
+          )
+          assert t2 != t, "run-bionic patch did not match"
+          p.write_text(t2)
+          print("All 5 DS3 build patches verified!")
           PY
 
       - name: Install header-only C++ deps (magic_enum, robin-map, VMA, Boost)
