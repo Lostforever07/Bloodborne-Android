@@ -114,19 +114,31 @@ jobs:
           assert 'if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then' in t2, "run-bionic res-scene patch did not match"
           p.write_text(t2)
 
-          # 6. Match 11-char PS4 NIDs regardless of per-binary #lib#mod suffix across src/*.c
-          nid_pat = re.compile(
-              r'strcmp\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*"([A-Za-z0-9_+-]{11})#[A-Za-z0-9_+-]+#[A-Za-z0-9_+-]+"\s*\)'
+          # 6. Universal 11-char PS4 NID matcher across all src/runtime*.c (direct checks + struct tables + import_names.inc)
+          rh = Path("src/runtime.h")
+          rht = rh.read_text()
+          helper = (
+              "\n#include <string.h>\n"
+              "static inline int bb_nid_cmp(const char *a, const char *b) {\n"
+              "    if (!a || !b) return a != b;\n"
+              "    const char *pa = strchr(a, '#'), *pb = strchr(b, '#');\n"
+              "    if (pa && pb && (pa - a) == 11 && (pb - b) == 11) return memcmp(a, b, 12);\n"
+              "    return strcmp(a, b);\n"
+              "}\n"
           )
+          idx = rht.rfind("#endif")
+          assert idx != -1, "runtime.h #endif not found"
+          rh.write_text(rht[:idx] + helper + rht[idx:])
+
           total_nid_patches = 0
-          for cfile in sorted(Path("src").glob("*.c")):
+          for cfile in sorted(Path("src").glob("runtime*.c")):
               t = cfile.read_text()
-              t2, n = nid_pat.subn(r'strncmp(\1, "\2#", 12)', t)
+              t2, n = re.subn(r'\bstrcmp\(', 'bb_nid_cmp(', t)
               if n:
                   cfile.write_text(t2)
-                  print(f"NID suffix patch: {cfile} ({n} symbols)")
+                  print(f"Universal NID cmp patch: {cfile} ({n} strcmp calls)")
                   total_nid_patches += n
-          assert total_nid_patches > 20, f"Expected >20 NID patches, got {total_nid_patches}"
+          assert total_nid_patches > 20, f"Expected >20 strcmp patches, got {total_nid_patches}"
 
           # 7. Accept CUSA03388 in Java UI & NativeCpu.java so aot/libbbaot.so imports in 2 seconds
           jdir = Path("tools/android/frontend/src/com/ducvd89/bloodborne")
@@ -151,7 +163,7 @@ jobs:
           assert t2 != t, "NativeCpu.java patch did not match"
           p.write_text(t2)
 
-          print(f"All 7 DS3 build patches verified! Total NID symbols unlocked: {total_nid_patches}")
+          print(f"All 7 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
           PY
 
       - name: Install header-only C++ deps (magic_enum, robin-map, VMA, Boost)
