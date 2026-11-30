@@ -66,10 +66,11 @@ jobs:
           # 2. Skip Bloodborne 1.09 binary patches (create empty patch-parts dir)
           p = Path("tools/android/build_release_runtime.py")
           t = p.read_text()
+          t2 = re.sub(r"raise SystemExit\(f'The game patches are compiled[^)]+\)", "pass", t)
           t2 = re.sub(
-              r"if not EBOOT\.exists\(\):.*?check=True\)",
+              r"subprocess\.run\(\[sys\.executable, str\(TOOLS / 'build_patch_parts\.py'\).*?check=True\)",
               "(stage / 'patch-parts').mkdir(parents=True, exist_ok=True)",
-              t,
+              t2,
               flags=re.S,
           )
           assert t2 != t, "eboot patch did not match"
