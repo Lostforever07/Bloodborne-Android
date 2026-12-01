@@ -101,7 +101,7 @@ jobs:
           t = p.read_text()
           p.write_text(t.replace("taskset -c 2-23 ", ""))
 
-          # 5. Skip missing Bloodborne patches, disable Bloodborne frame hooks & raise VRAM copy cap to 1536 MB
+          # 5. Skip missing Bloodborne patches, disable Bloodborne frame hooks, faster 10s VRAM cleanup & 1536 MB cap
           p = Path("tools/android/run-bionic.sh")
           t = p.read_text()
           t2 = t.replace(
@@ -122,7 +122,9 @@ jobs:
               '[ -f "$parts/fps=uncap.bin" ] && patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"'
           )
           t2 = t2.replace('fifo_cap=512 ;;', 'fifo_cap=1536 ;;')
+          t2 = t2.replace('BB_VRAM_IDLE_SECONDS:-20', 'BB_VRAM_IDLE_SECONDS:-10')
           assert 'fifo_cap=1536 ;;' in t2, "fifo_cap patch did not match"
+          assert 'BB_VRAM_IDLE_SECONDS:-10' in t2, "idle seconds patch did not match"
           assert 'if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then' in t2, "run-bionic res-scene patch did not match"
           p.write_text(t2)
 
@@ -181,7 +183,7 @@ jobs:
           assert t2 != t, "vk_scheduler.h Capacity patch did not match"
           p.write_text(t2)
 
-          # 9. Enable pure-Vulkan live scene resolution scaling even when Upscaler is Off (and override old bbport.ini)
+          # 9. Enable pure-Vulkan live scene resolution scaling
           p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_temporal_upscaler.cpp")
           t = p.read_text()
           t2 = re.sub(
@@ -208,7 +210,28 @@ jobs:
           assert t2 != t, "bbport_settings.cpp live_resolution patch did not match"
           p.write_text(t2)
 
-          print(f"All 9 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
+          # 10. Apply BB_OUTPUT_RES directly in SceneTargets constructor (true 360p/480p/540p/720p with Upscaler = Off!)
+          p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_scene_resolution.cpp")
+          t = p.read_text()
+          startup_scale = (
+              "    CreateResampleResources();\n"
+              "    if (const char* out_res = std::getenv(\"BB_OUTPUT_RES\")) {\n"
+              "        u32 rw = 0, rh = 0;\n"
+              "        if (std::sscanf(out_res, \"%ux%u\", &rw, &rh) == 2 && rw >= 320 && rh >= 180) {\n"
+              "            rw = std::min(rw, 1920u) & ~1u;\n"
+              "            rh = std::min(rh, 1080u) & ~1u;\n"
+              "            if (rw < 1920 || rh < 1080) {\n"
+              "                size = {rw, rh};\n"
+              "                std::printf(\"Scene resolution (DS3 startup): raster %ux%u, half %ux%u, UI 1920x1080\\n\", size.width, size.height, size.width / 2, size.height / 2);\n"
+              "            }\n"
+              "        }\n"
+              "    }"
+          )
+          t2 = t.replace("    CreateResampleResources();", startup_scale, 1)
+          assert t2 != t, "vk_scene_resolution.cpp startup scale patch did not match"
+          p.write_text(t2)
+
+          print(f"All 10 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
           PY
 
       - name: Install header-only C++ deps (magic_enum, robin-map, VMA, Boost)
