@@ -286,24 +286,29 @@ jobs:
           assert "cameraStop" in t2 and "dx/22f" in t2, "TouchControllerOverlay.java PUBG swipe patch did not match"
           p.write_text(t2)
 
-          # 15. Lower SkipLevelsFor floor (512 -> 128) so quarter actually shrinks DS3's 512px/256px textures
+          # 15. Potato LOD texture mip skip: skip 3 mip levels (1/8 res) down to 64px
           p = Path("gpu/shadps4/video_core/texture_cache/texture_cache.cpp")
           t = p.read_text()
-          t2 = t.replace(
+          t2 = t.replace('if (quality == "quarter") {\n            skip = 2;', 'if (quality == "quarter") {\n            skip = 3;')
+          t2 = t2.replace(
               "std::min(info.size.width, info.size.height) >> skip >= 512)",
-              "std::min(info.size.width, info.size.height) >> skip >= 128)",
+              "std::min(info.size.width, info.size.height) >> skip >= 64)",
           )
-          assert t2 != t, "SkipLevelsFor threshold patch did not match"
+          assert t2 != t and "skip = 3;" in t2 and ">= 64)" in t2, "SkipLevelsFor potato patch did not match"
           p.write_text(t2)
 
-          # 16. Clamp DS3 16x anisotropic filtering -> 2x for Adreno 825 bandwidth savings
+          # 16. Potato LOD +3.0f mipLodBias on non-depth textures + clamp anisotropy -> 2x
           p = Path("gpu/shadps4/video_core/texture_cache/sampler.cpp")
           t = p.read_text()
           t2 = t.replace(
               "std::clamp(sampler.MaxAniso(), 1.0f, instance.MaxSamplerAnisotropy())",
               "std::clamp(sampler.MaxAniso(), 1.0f, std::min(2.0f, instance.MaxSamplerAnisotropy()))",
           )
-          assert t2 != t, "sampler anisotropy patch did not match"
+          t2 = t2.replace(
+              ".mipLodBias = std::clamp(sampler.LodBias() + extra_lod_bias,",
+              ".mipLodBias = std::clamp(sampler.LodBias() + extra_lod_bias + (is_depth ? 0.0f : 3.0f),",
+          )
+          assert t2 != t and "(is_depth ? 0.0f : 3.0f)" in t2, "sampler potato LOD patch did not match"
           p.write_text(t2)
 
           # 17. Trim idle large & ring staging buffers quickly (stops 1.52 GB Dedicated staging leak & 5.8 GB swap!)
