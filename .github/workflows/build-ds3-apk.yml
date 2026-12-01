@@ -101,7 +101,7 @@ jobs:
           t = p.read_text()
           p.write_text(t.replace("taskset -c 2-23 ", ""))
 
-          # 5. Skip missing Bloodborne patches, disable Bloodborne frame hooks, faster 10s VRAM cleanup & 1536 MB cap
+          # 5 & 11. run-bionic.sh: skip Bloodborne patches, disable BB frame hooks, enable Hot Pages (kills mprotect storm!), 10s idle VRAM cleanup
           p = Path("tools/android/run-bionic.sh")
           t = p.read_text()
           t2 = t.replace(
@@ -121,10 +121,12 @@ jobs:
               'patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"',
               '[ -f "$parts/fps=uncap.bin" ] && patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"'
           )
-          t2 = t2.replace('fifo_cap=512 ;;', 'fifo_cap=1536 ;;')
-          t2 = t2.replace('BB_VRAM_IDLE_SECONDS:-20', 'BB_VRAM_IDLE_SECONDS:-10')
-          assert 'fifo_cap=1536 ;;' in t2, "fifo_cap patch did not match"
-          assert 'BB_VRAM_IDLE_SECONDS:-10' in t2, "idle seconds patch did not match"
+          t2 = t2.replace('fifo_cap=512 ;;', 'fifo_cap=1024 ;;')
+          t2 = t2.replace(
+              'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-20}',
+              'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-10}\nexport BB_HOT_PAGES=${BB_HOT_PAGES:-1}\nexport BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-32}'
+          )
+          assert 'BB_HOT_PAGES' in t2, "hot pages patch did not match"
           assert 'if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then' in t2, "run-bionic res-scene patch did not match"
           p.write_text(t2)
 
@@ -183,7 +185,7 @@ jobs:
           assert t2 != t, "vk_scheduler.h Capacity patch did not match"
           p.write_text(t2)
 
-          # 9. Enable pure-Vulkan live scene resolution scaling
+          # 9 & 10. Enable pure-Vulkan live scene resolution scaling from BB_OUTPUT_RES
           p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_temporal_upscaler.cpp")
           t = p.read_text()
           t2 = re.sub(
@@ -210,7 +212,6 @@ jobs:
           assert t2 != t, "bbport_settings.cpp live_resolution patch did not match"
           p.write_text(t2)
 
-          # 10. Apply BB_OUTPUT_RES directly in SceneTargets constructor (true 360p/480p/540p/720p with Upscaler = Off!)
           p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_scene_resolution.cpp")
           t = p.read_text()
           startup_scale = (
@@ -231,7 +232,33 @@ jobs:
           assert t2 != t, "vk_scene_resolution.cpp startup scale patch did not match"
           p.write_text(t2)
 
-          print(f"All 10 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
+          # 12. Fix vk_rasterizer.cpp:4041 so reduced-size draws ACTUALLY run at 360p/480p/540p even when Upscaler = Off!
+          p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp")
+          t = p.read_text()
+          t2 = t.replace(
+              "bool reduced = scene_started && upscaler->RasterScaling() && key.num_samples == 1;",
+              "bool reduced = scene_started && (upscaler->RasterScaling() || scene_targets->Size().width < 1920) && key.num_samples == 1;",
+          )
+          assert t2 != t, "vk_rasterizer.cpp reduced patch did not match"
+          p.write_text(t2)
+
+          # 13. PUBG-style relative swipe camera in TouchControllerOverlay.java
+          p = jdir / "TouchControllerOverlay.java"
+          t = p.read_text()
+          t2 = t.replace(
+              "private final PointF cameraAnchor=new PointF();",
+              "private final PointF cameraAnchor=new PointF();\n    private final Runnable cameraStop = this::publish;",
+              1,
+          )
+          t2 = re.sub(
+              r"rx=axis\(Math\.max\(-1f,Math\.min\(1f,\(p\.x-cameraAnchor\.x\)/CAMERA_RANGE\)\)\);\s+ry=axis\(Math\.max\(-1f,Math\.min\(1f,\(p\.y-cameraAnchor\.y\)/CAMERA_RANGE\)\)\);",
+              "float dx=p.x-cameraAnchor.x, dy=p.y-cameraAnchor.y;\n                rx=axis(Math.max(-1f,Math.min(1f,dx/22f)));\n                ry=axis(Math.max(-1f,Math.min(1f,dy/22f)));\n                cameraAnchor.set(p.x,p.y);\n                removeCallbacks(cameraStop);\n                if (dx!=0f || dy!=0f) postDelayed(cameraStop,45);",
+              t2,
+          )
+          assert "cameraStop" in t2 and "dx/22f" in t2, "TouchControllerOverlay.java PUBG swipe patch did not match"
+          p.write_text(t2)
+
+          print(f"All 13 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
           PY
 
       - name: Install header-only C++ deps (magic_enum, robin-map, VMA, Boost)
