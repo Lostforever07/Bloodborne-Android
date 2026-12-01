@@ -101,13 +101,15 @@ jobs:
           t = p.read_text()
           p.write_text(t.replace("taskset -c 2-23 ", ""))
 
-          # 5, 11 & 14. run-bionic.sh: skip BB patches, disable BB frame hooks, BB_LARGE_HEAPS=0, cap staging & GC budget, Hot Pages ON, quarter textures, 5s idle VRAM cleanup
+          # 5, 11 & 14. run-bionic.sh: skip BB patches, disable BB frame hooks, disable 9.15GB large_heaps, cap staging & GC budget, Hot Pages ON, quarter textures, 5s idle VRAM cleanup
           p = Path("tools/android/run-bionic.sh")
           t = p.read_text()
           t2 = t.replace(
               'if [ "${BB_FRAME_HOOKS:-1}" = 0 ]; then',
               'if [ "${BB_FRAME_HOOKS:-0}" = 0 ]; then'
           )
+          t2 = t2.replace('large_heaps=${BB_LARGE_HEAPS:-}', 'large_heaps=${BB_LARGE_HEAPS:-0}', 1)
+          assert 'large_heaps=${BB_LARGE_HEAPS:-0}' in t2, "large_heaps=0 patch did not match"
           t2 = re.sub(
               r'if \[ -n "\$render" \]; then\s+\[ -f "\$parts/res-scene\.bin" \][^\n]+',
               'if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then',
@@ -125,7 +127,6 @@ jobs:
           assert needle in t2, "BB_GC_BUDGET_MB anchor not found"
           t2 = t2.replace(
               needle,
-              'export BB_LARGE_HEAPS="${BB_LARGE_HEAPS:-0}"\n'
               'export BB_STAGING_KEEP_MB="${BB_STAGING_KEEP_MB:-128}"\n'
               'export BB_GC_BUDGET_MB="${BB_GC_BUDGET_MB:-4096}"\n' + needle,
               1,
@@ -187,10 +188,10 @@ jobs:
           assert t2 != t, "NativeCpu.java patch did not match"
           p.write_text(t2)
 
-          # 8. Fix vk_scheduler.h:871 ReserveRecordData assertion (128 KiB -> 2 MiB for DS3)
+          # 8. Fix vk_scheduler.h:871 ReserveRecordData assertion (128 KiB -> 8 MiB for DS3 Firelink/cliff bursts)
           p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_scheduler.h")
           t = p.read_text()
-          t2 = t.replace('static constexpr size_t Capacity = 128 * 1024;', 'static constexpr size_t Capacity = 2 * 1024 * 1024;')
+          t2 = t.replace('static constexpr size_t Capacity = 128 * 1024;', 'static constexpr size_t Capacity = 8 * 1024 * 1024;')
           assert t2 != t, "vk_scheduler.h Capacity patch did not match"
           p.write_text(t2)
 
@@ -241,14 +242,21 @@ jobs:
           assert t2 != t, "vk_scene_resolution.cpp startup scale patch did not match"
           p.write_text(t2)
 
-          # 12. Route all 137 scene draws through SceneTargets at the chosen Output resolution
+          # 12 & 18. Route all scene draws through SceneTargets + skip >=2048x2048 depth-only shadow-map draws
           p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp")
           t = p.read_text()
           t2 = t.replace(
               "bool reduced = scene_started && upscaler->RasterScaling() && key.num_samples == 1;",
               "bool reduced = scene_started && (upscaler->RasterScaling() || scene_targets->Size().width < 1920) && key.num_samples == 1;",
           )
-          assert t2 != t, "vk_rasterizer.cpp reduced patch did not match"
+          shadow_guard = (
+              "if (!DrawHasNoEffect(pipeline, state) && "
+              "!((pipeline->GetGraphicsKey().mrt_mask & 0x7f) == 0 && "
+              "([](const auto& s) { if constexpr (std::is_pointer_v<std::decay_t<decltype(s)>>) return s->width >= 2048 && s->height >= 2048; else return s.width >= 2048 && s.height >= 2048; }(state)))) {"
+          )
+          n_draws = t2.count("if (!DrawHasNoEffect(pipeline, state)) {")
+          assert n_draws >= 2, f"Expected >=2 DrawHasNoEffect sites, got {n_draws}"
+          t2 = t2.replace("if (!DrawHasNoEffect(pipeline, state)) {", shadow_guard)
           p.write_text(t2)
 
           # 13. PUBG-style relative swipe camera in TouchControllerOverlay.java
@@ -295,7 +303,7 @@ jobs:
           assert t2 != t and "LARGE_IDLE_FRAMES = 120;" in t2, "vk_staging_buffer_pool.cpp trim patch did not match"
           p.write_text(t2)
 
-          print(f"All 17 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
+          print(f"All 18 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
           PY
 
       - name: Install header-only C++ deps (magic_enum, robin-map, VMA, Boost)
