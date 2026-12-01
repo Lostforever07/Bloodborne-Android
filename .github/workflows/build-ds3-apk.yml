@@ -101,7 +101,7 @@ jobs:
           t = p.read_text()
           p.write_text(t.replace("taskset -c 2-23 ", ""))
 
-          # 5, 11 & 14. run-bionic.sh: skip BB patches, disable BB frame hooks, raise GC budget to 6144 MB, Hot Pages ON, quarter textures, 10s idle VRAM cleanup
+          # 5, 11 & 14. run-bionic.sh: skip BB patches, disable BB frame hooks, BB_LARGE_HEAPS=0, cap staging & GC budget, Hot Pages ON, quarter textures, 5s idle VRAM cleanup
           p = Path("tools/android/run-bionic.sh")
           t = p.read_text()
           t2 = t.replace(
@@ -121,16 +121,21 @@ jobs:
               'patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"',
               '[ -f "$parts/fps=uncap.bin" ] && patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"'
           )
-          t2 = t2.replace('fifo_cap=512 ;;', 'fifo_cap=1024 ;;')
           needle = "# system runs short, and raises it back"
           assert needle in t2, "BB_GC_BUDGET_MB anchor not found"
-          t2 = t2.replace(needle, 'export BB_GC_BUDGET_MB="${BB_GC_BUDGET_MB:-6144}"\n' + needle, 1)
+          t2 = t2.replace(
+              needle,
+              'export BB_LARGE_HEAPS="${BB_LARGE_HEAPS:-0}"\n'
+              'export BB_STAGING_KEEP_MB="${BB_STAGING_KEEP_MB:-128}"\n'
+              'export BB_GC_BUDGET_MB="${BB_GC_BUDGET_MB:-4096}"\n' + needle,
+              1,
+          )
           t2 = t2.replace(
               'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-20}',
-              'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-10}\nexport BB_HOT_PAGES=${BB_HOT_PAGES:-1}\nexport BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-32}\nexport BB_TEXTURE_QUALITY=quarter'
+              'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-5}\nexport BB_HOT_PAGES=${BB_HOT_PAGES:-1}\nexport BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-32}\nexport BB_TEXTURE_QUALITY=quarter'
           )
           assert 'BB_TEXTURE_QUALITY=quarter' in t2, "quarter texture patch did not match"
-          assert 'BB_GC_BUDGET_MB' in t2, "BB_GC_BUDGET_MB patch did not match"
+          assert 'BB_STAGING_KEEP_MB' in t2, "BB_STAGING_KEEP_MB patch did not match"
           assert 'if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then' in t2, "run-bionic res-scene patch did not match"
           p.write_text(t2)
 
@@ -282,7 +287,15 @@ jobs:
           assert t2 != t, "sampler anisotropy patch did not match"
           p.write_text(t2)
 
-          print(f"All 16 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
+          # 17. Trim idle large & ring staging buffers quickly (stops 1.52 GB Dedicated staging leak & 5.8 GB swap!)
+          p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_staging_buffer_pool.cpp")
+          t = p.read_text()
+          t2 = t.replace("constexpr u64 RING_IDLE_FRAMES = 3000;", "constexpr u64 RING_IDLE_FRAMES = 300;")
+          t2 = t2.replace("constexpr u64 LARGE_IDLE_FRAMES = 3000;", "constexpr u64 LARGE_IDLE_FRAMES = 120;")
+          assert t2 != t and "LARGE_IDLE_FRAMES = 120;" in t2, "vk_staging_buffer_pool.cpp trim patch did not match"
+          p.write_text(t2)
+
+          print(f"All 17 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
           PY
 
       - name: Install header-only C++ deps (magic_enum, robin-map, VMA, Boost)
