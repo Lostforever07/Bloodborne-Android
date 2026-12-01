@@ -101,7 +101,7 @@ jobs:
           t = p.read_text()
           p.write_text(t.replace("taskset -c 2-23 ", ""))
 
-          # 5 & 11. run-bionic.sh: skip BB patches, disable BB frame hooks, Hot Pages ON, quarter textures (stops 5.5GB thrashing!), 10s idle VRAM cleanup
+          # 5, 11 & 14. run-bionic.sh: skip BB patches, disable BB frame hooks, raise GC budget to 6144 MB, Hot Pages ON, quarter textures, 10s idle VRAM cleanup
           p = Path("tools/android/run-bionic.sh")
           t = p.read_text()
           t2 = t.replace(
@@ -122,11 +122,15 @@ jobs:
               '[ -f "$parts/fps=uncap.bin" ] && patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"'
           )
           t2 = t2.replace('fifo_cap=512 ;;', 'fifo_cap=1024 ;;')
+          needle = "# system runs short, and raises it back"
+          assert needle in t2, "BB_GC_BUDGET_MB anchor not found"
+          t2 = t2.replace(needle, 'export BB_GC_BUDGET_MB="${BB_GC_BUDGET_MB:-6144}"\n' + needle, 1)
           t2 = t2.replace(
               'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-20}',
               'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-10}\nexport BB_HOT_PAGES=${BB_HOT_PAGES:-1}\nexport BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-32}\nexport BB_TEXTURE_QUALITY=quarter'
           )
           assert 'BB_TEXTURE_QUALITY=quarter' in t2, "quarter texture patch did not match"
+          assert 'BB_GC_BUDGET_MB' in t2, "BB_GC_BUDGET_MB patch did not match"
           assert 'if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then' in t2, "run-bionic res-scene patch did not match"
           p.write_text(t2)
 
@@ -258,7 +262,27 @@ jobs:
           assert "cameraStop" in t2 and "dx/22f" in t2, "TouchControllerOverlay.java PUBG swipe patch did not match"
           p.write_text(t2)
 
-          print(f"All 13 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
+          # 15. Lower SkipLevelsFor floor (512 -> 128) so quarter actually shrinks DS3's 512px/256px textures
+          p = Path("gpu/shadps4/video_core/texture_cache/texture_cache.cpp")
+          t = p.read_text()
+          t2 = t.replace(
+              "std::min(info.size.width, info.size.height) >> skip >= 512)",
+              "std::min(info.size.width, info.size.height) >> skip >= 128)",
+          )
+          assert t2 != t, "SkipLevelsFor threshold patch did not match"
+          p.write_text(t2)
+
+          # 16. Clamp DS3 16x anisotropic filtering -> 2x for Adreno 825 bandwidth savings
+          p = Path("gpu/shadps4/video_core/texture_cache/sampler.cpp")
+          t = p.read_text()
+          t2 = t.replace(
+              "std::clamp(sampler.MaxAniso(), 1.0f, instance.MaxSamplerAnisotropy())",
+              "std::clamp(sampler.MaxAniso(), 1.0f, std::min(2.0f, instance.MaxSamplerAnisotropy()))",
+          )
+          assert t2 != t, "sampler anisotropy patch did not match"
+          p.write_text(t2)
+
+          print(f"All 16 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
           PY
 
       - name: Install header-only C++ deps (magic_enum, robin-map, VMA, Boost)
