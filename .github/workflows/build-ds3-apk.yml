@@ -101,7 +101,7 @@ jobs:
           t = p.read_text()
           p.write_text(t.replace("taskset -c 2-23 ", ""))
 
-          # 5 & 11. run-bionic.sh: skip Bloodborne patches, disable BB frame hooks, enable Hot Pages (kills mprotect storm!), 10s idle VRAM cleanup
+          # 5 & 11. run-bionic.sh: skip BB patches, disable BB frame hooks, Hot Pages ON, quarter textures (stops 5.5GB thrashing!), 10s idle VRAM cleanup
           p = Path("tools/android/run-bionic.sh")
           t = p.read_text()
           t2 = t.replace(
@@ -124,9 +124,9 @@ jobs:
           t2 = t2.replace('fifo_cap=512 ;;', 'fifo_cap=1024 ;;')
           t2 = t2.replace(
               'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-20}',
-              'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-10}\nexport BB_HOT_PAGES=${BB_HOT_PAGES:-1}\nexport BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-32}'
+              'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-10}\nexport BB_HOT_PAGES=${BB_HOT_PAGES:-1}\nexport BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-32}\nexport BB_TEXTURE_QUALITY=quarter'
           )
-          assert 'BB_HOT_PAGES' in t2, "hot pages patch did not match"
+          assert 'BB_TEXTURE_QUALITY=quarter' in t2, "quarter texture patch did not match"
           assert 'if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then' in t2, "run-bionic res-scene patch did not match"
           p.write_text(t2)
 
@@ -185,12 +185,12 @@ jobs:
           assert t2 != t, "vk_scheduler.h Capacity patch did not match"
           p.write_text(t2)
 
-          # 9 & 10. Enable pure-Vulkan live scene resolution scaling from BB_OUTPUT_RES
+          # 9 & 10. Clean 1:1 Output resolution scaling when Upscaler = Off (no 25% double-downscale!)
           p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_temporal_upscaler.cpp")
           t = p.read_text()
           t2 = re.sub(
               r'if \(!scaled_session\) \{\s+scene_targets\.SetSize\(SceneResolution::ForPreset\(active \? preset : 0,',
-              'if (true) {\n        scene_targets.SetSize(SceneResolution::ForPreset(preset,',
+              'if (true) {\n        scene_targets.SetSize(SceneResolution::ForPreset(active ? preset : 0,',
               t,
           )
           assert t2 != t, "vk_temporal_upscaler.cpp SetSize patch did not match"
@@ -232,7 +232,7 @@ jobs:
           assert t2 != t, "vk_scene_resolution.cpp startup scale patch did not match"
           p.write_text(t2)
 
-          # 12. Fix vk_rasterizer.cpp:4041 so reduced-size draws ACTUALLY run at 360p/480p/540p even when Upscaler = Off!
+          # 12. Route all 137 scene draws through SceneTargets at the chosen Output resolution
           p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp")
           t = p.read_text()
           t2 = t.replace(
