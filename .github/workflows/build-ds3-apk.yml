@@ -101,7 +101,7 @@ jobs:
           t = p.read_text()
           p.write_text(t.replace("taskset -c 2-23 ", ""))
 
-          # 5, 11 & 14. run-bionic.sh: skip BB patches, disable BB frame hooks, disable 9.15GB large_heaps, force 512MB FIFO cap + 3s idle, 64MB hot pages, quarter textures
+          # 5, 11 & 14. run-bionic.sh: skip BB patches, disable BB frame hooks, disable 9.15GB large_heaps, force 512MB FIFO cap + 1s idle, 64MB hot pages, quarter textures
           p = Path("tools/android/run-bionic.sh")
           t = p.read_text()
           t2 = t.replace(
@@ -139,7 +139,7 @@ jobs:
           )
           t2 = t2.replace(
               'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-20}',
-              'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-3}\nexport BB_HOT_PAGES=${BB_HOT_PAGES:-1}\nexport BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-64}\nexport BB_TEXTURE_QUALITY=quarter'
+              'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-1}\nexport BB_HOT_PAGES=${BB_HOT_PAGES:-1}\nexport BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-64}\nexport BB_TEXTURE_QUALITY=quarter'
           )
           assert 'BB_TEXTURE_QUALITY=quarter' in t2, "quarter texture patch did not match"
           assert 'BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-64}' in t2, "BB_HOT_PAGES_MB=64 patch did not match"
@@ -314,7 +314,19 @@ jobs:
           assert t2 != t and "LARGE_IDLE_FRAMES = 120;" in t2, "vk_staging_buffer_pool.cpp trim patch did not match"
           p.write_text(t2)
 
-          print(f"All 18 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
+          # 19. Strictly enforce 512 MiB VRAM copy FIFO cap (stops 2.03 GB copy leak & 12.3 GB zram swap!)
+          p = Path("gpu/shadps4/video_core/buffer_cache/buffer_cache.cpp")
+          t = p.read_text()
+          t2 = t.replace("std::min<size_t>(copy_fifo.size(), 8192);", "std::min<size_t>(copy_fifo.size(), 32768);", 1)
+          t2 = t2.replace(
+              "const bool idle = idle_seconds == 0 ||",
+              "const bool idle = bytes > cap || idle_seconds == 0 ||",
+              1,
+          )
+          assert t2 != t and "bytes > cap || idle_seconds == 0 ||" in t2, "buffer_cache.cpp strict FIFO cap patch did not match"
+          p.write_text(t2)
+
+          print(f"All 19 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
           PY
 
       - name: Install header-only C++ deps (magic_enum, robin-map, VMA, Boost)
