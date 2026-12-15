@@ -920,6 +920,74 @@ static bool SekiroLibcDirtyFallback(GuestState* s, uint64_t vaddr) {
                 reinterpret_cast<const char*>(s->gregs[RDI]),
                 static_cast<int>(s->gregs[RSI])));
             break;
+        case 0x1bf1d0ull: {  // Sekiro FMOD single-channel mix copy (vmaskmovps)
+            auto* self_ptr = reinterpret_cast<unsigned char*>(s->gregs[RDI]);
+            const int32_t ch = static_cast<int32_t>(s->gregs[RSI]);
+            const auto* src_f = reinterpret_cast<const uint32_t*>(s->gregs[RDX]);
+            const int32_t count = static_cast<int32_t>(s->gregs[RCX]);
+            if (!src_f) { s->gregs[RAX] = 0x25; break; }
+            if (count == 0) { s->gregs[RAX] = 0; break; }
+            int16_t num_out = 0, num_in = 0;
+            std::memcpy(&num_out, self_ptr + 0x48, 2);
+            std::memcpy(&num_in, self_ptr + 0x4a, 2);
+            if (static_cast<int32_t>(num_out) <= ch) { s->gregs[RAX] = 0x27; break; }
+            if (num_in > 0) {
+                uint32_t* dst = nullptr;
+                std::memcpy(&dst, self_ptr + 0x50 + static_cast<size_t>(static_cast<uint32_t>(ch)) * 8, 8);
+                for (int64_t i = 0; i < static_cast<int64_t>(num_in); ++i)
+                    dst[i] = (i < static_cast<int64_t>(count)) ? src_f[i] : 0u;
+            }
+            const uint16_t one = 1;
+            std::memcpy(self_ptr + 0x122, &one, 2);
+            if (UnitFn sub = Lookup(0x1be370ull)) {
+                const uint64_t orig_rsp = s->gregs[RSP];
+                s->gregs[RSP] = orig_rsp - 16;
+                *reinterpret_cast<uint64_t*>(s->gregs[RSP]) = E.base + 0x1bf35eull;
+                s->rip = E.base + 0x1be370ull;
+                sub(s);
+                s->gregs[RSP] = orig_rsp;
+            }
+            s->gregs[RAX] = 0;
+            break;
+        }
+        case 0x1bed50ull: {  // Sekiro FMOD multi-channel mix matrix copy (vmaskmovps)
+            auto* self_ptr = reinterpret_cast<unsigned char*>(s->gregs[RDI]);
+            const auto* src_f = reinterpret_cast<const uint32_t*>(s->gregs[RSI]);
+            const int32_t out_rows = static_cast<int32_t>(s->gregs[RDX]);
+            const int32_t in_cols = static_cast<int32_t>(s->gregs[RCX]);
+            if (!src_f) { s->gregs[RAX] = 0x25; break; }
+            if (in_cols == 0) { s->gregs[RAX] = 0; break; }
+            int16_t num_out = 0, num_in = 0;
+            std::memcpy(&num_out, self_ptr + 0x48, 2);
+            std::memcpy(&num_in, self_ptr + 0x4a, 2);
+            if ((in_cols == 1 || in_cols == 2) && (num_out == 8 || num_out == 6)) {
+                for (int r = 0; r < num_out; ++r) {
+                    uint32_t* dst = nullptr;
+                    std::memcpy(&dst, self_ptr + 0x50 + static_cast<size_t>(r) * 8, 8);
+                    for (int c = 0; c < in_cols; ++c) dst[c] = src_f[r * in_cols + c];
+                }
+            } else if (num_out > 0) {
+                for (int64_t r = 0; r < static_cast<int64_t>(num_out); ++r) {
+                    uint32_t* dst = nullptr;
+                    std::memcpy(&dst, self_ptr + 0x50 + static_cast<size_t>(r) * 8, 8);
+                    for (int64_t c = 0; c < static_cast<int64_t>(num_in); ++c)
+                        dst[c] = (r < static_cast<int64_t>(out_rows) && c < static_cast<int64_t>(in_cols))
+                                     ? src_f[r * static_cast<int64_t>(in_cols) + c] : 0u;
+                }
+            }
+            const uint16_t one = 1;
+            std::memcpy(self_ptr + 0x122, &one, 2);
+            if (UnitFn sub = Lookup(0x1be370ull)) {
+                const uint64_t orig_rsp = s->gregs[RSP];
+                s->gregs[RSP] = orig_rsp - 16;
+                *reinterpret_cast<uint64_t*>(s->gregs[RSP]) = E.base + 0x1bf0ebull;
+                s->rip = E.base + 0x1be370ull;
+                sub(s);
+                s->gregs[RSP] = orig_rsp;
+            }
+            s->gregs[RAX] = 0;
+            break;
+        }
         default:
             return false;
     }
