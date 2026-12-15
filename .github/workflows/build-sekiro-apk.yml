@@ -361,7 +361,7 @@ jobs:
       - name: Build native Bionic runtime
         env:
           BB_JOBS: "4"
-        run: bash tools/android/build_bionic.sh
+        run: BB_ANDROID_LTO=0 bash tools/android/build_bionic.sh
 
       - name: Generate persistent signing keystore (once)
         run: |

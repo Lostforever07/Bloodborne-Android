@@ -662,6 +662,7 @@ void PrepareImage() {
     }
     {
         std::lock_guard<std::mutex> guard(E.lock);
+        if (bad_units.size() <= 16) bad_units.clear();
         ResolveUnits(bad_units);
     }
     std::printf("AOT: image checked in %.0f ms: %llu units; %llu differ (patched or hooked), %llu units with their functions' other units "
