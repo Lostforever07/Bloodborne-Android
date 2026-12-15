@@ -134,7 +134,7 @@ jobs:
               'fifo_cap=256; export BB_VRAM_COPY_QUEUE=1 BB_VRAM_COPY_CAP_MB="$fifo_cap"; dbg_fifo="on (cap $fifo_cap MB)"',
               1,
           )
-          assert 'fifo_cap=512; export BB_VRAM_COPY_QUEUE=1' in t2, "fifo_cap=1024 override did not match"
+          assert 'fifo_cap=256; export BB_VRAM_COPY_QUEUE=1' in t2, "fifo_cap=1024 override did not match"
           needle = "# system runs short, and raises it back"
           assert needle in t2, "BB_GC_BUDGET_MB anchor not found"
           t2 = t2.replace(
@@ -148,7 +148,7 @@ jobs:
               'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-2}\nexport BB_UMA_DEMOTE_IDLE_S=${BB_UMA_DEMOTE_IDLE_S:-5}\nexport BB_HOT_PAGES=${BB_HOT_PAGES:-1}\nexport BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-32}\nexport BB_TEXTURE_QUALITY=quarter'
           )
           assert 'BB_TEXTURE_QUALITY=quarter' in t2, "quarter texture patch did not match"
-          assert 'BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-64}' in t2, "BB_HOT_PAGES_MB=64 patch did not match"
+          assert 'BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-32}' in t2, "BB_HOT_PAGES_MB=64 patch did not match"
           assert 'if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then' in t2, "run-bionic res-scene patch did not match"
           p.write_text(t2)
 
