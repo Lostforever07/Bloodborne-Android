@@ -24,6 +24,7 @@ files=(
 )
 for entry in "${files[@]}"; do
     read -r name sha url <<< "$entry"
+    if [[ "$name" == "GPL-3.0.txt" && -f /usr/share/common-licenses/GPL-3 ]]; then mkdir -p "$out"; cp /usr/share/common-licenses/GPL-3 "$out/$name"; continue; fi
     file=$out/$name
     if [[ -f $file ]] && echo "$sha  $file" | sha256sum -c --quiet - 2>/dev/null; then
         echo "ok      $name"
