@@ -940,8 +940,31 @@ BBR_EXPORT void bbr_dispatch_tail(GuestState* s) {
     if (__builtin_expect(offset < E.size, 1)) {
         if (UnitFn fn = Lookup(offset)) {
             if (E.stats) ++Current()->unit_dispatch;
-            fn(s);
-            return;
+            [[clang::musttail]] return fn(s);
+        }
+        // Tail-call single-match granular entries directly so granular switch/VM loops never grow the host stack.
+        if (G.flags && E.ends) {
+            const GranRec* end = G.funcs + G.nfuncs;
+            const GranRec* f = std::upper_bound(G.funcs, end, offset, [](uint64_t v, const GranRec& r) { return v < r.start; });
+            if (f != G.funcs) {
+                --f;
+                if (offset < f->end && G.flags[f - G.funcs]) {
+                    uint32_t match = ~0u, nmatch = 0;
+                    for (uint32_t u = f->first; u < f->first + f->count; ++u) {
+                        if (E.units[u].vaddr <= offset && offset < E.ends[u]) {
+                            match = u;
+                            ++nmatch;
+                        }
+                    }
+                    if (nmatch == 1) {
+                        if (UnitFn fn = __atomic_load_n(&E.fns[match], __ATOMIC_ACQUIRE)) {
+                            s->rip = target;
+                            s->_pad1 = 1;
+                            [[clang::musttail]] return fn(s);
+                        }
+                    }
+                }
+            }
         }
     }
     Slow(s, target, true);
