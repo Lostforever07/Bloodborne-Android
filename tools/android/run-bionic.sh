@@ -299,6 +299,9 @@ export BB_TEXTURE_QUALITY
 export BB_SEKIRO_RES="${BB_SEKIRO_RES:-$(setting sekiro_res_patch)}"
 [ -z "$BB_SEKIRO_RES" ] && export BB_SEKIRO_RES=720p
 export BB_SEKIRO_FPS_PATCH="${BB_SEKIRO_FPS_PATCH:-$(setting sekiro_fps_patch)}"
+[ "$(setting effect_dynamic_shadows)" = 0 ] && export BB_SEKIRO_SKIP_SHADOWS=1
+[ "$(setting effect_ssao)" = 0 ] && export BB_SEKIRO_SKIP_SSAO=1
+[ "$(setting effect_dof)" = 0 ] && export BB_SEKIRO_SKIP_VOLUMETRICS=1
 [ -z "$BB_SEKIRO_FPS_PATCH" ] && export BB_SEKIRO_FPS_PATCH=60fps
 export BB_UBO="${BB_UBO:-1}"
 # The game's language (language: a PS4 system language id, 1 English US when missing or unknown; the game reads

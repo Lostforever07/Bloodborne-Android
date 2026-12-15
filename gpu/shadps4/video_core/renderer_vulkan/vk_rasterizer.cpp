@@ -1672,6 +1672,16 @@ void Rasterizer::Draw(bool is_indexed, u32 index_offset, const PreparedDraw* pre
     if (!pipeline) {
         return;
     }
+    {
+        const auto& stages = pipeline->GetStages();
+        const u64 vs_h =
+            stages[u32(Shader::SwStage::Vertex)] ? stages[u32(Shader::SwStage::Vertex)]->pgm_hash : 0;
+        const u64 ps_h =
+            stages[u32(Shader::SwStage::Fragment)] ? stages[u32(Shader::SwStage::Fragment)]->pgm_hash : 0;
+        if (Game::ShouldSkipGraphicsPass(vs_h, ps_h)) {
+            return;
+        }
+    }
     if (pipelined && FilterDrawPasses()) {
         PostDraw(pipeline, used_prepared, is_indexed, index_offset);
         return;
@@ -2095,6 +2105,9 @@ void Rasterizer::DispatchDirect() {
     }
     const ComputePipeline* pipeline = pipeline_cache.GetComputePipeline();
     if (!pipeline) {
+        return;
+    }
+    if (Game::ShouldSkipComputePass(pipeline->GetStage(Shader::SwStage::Compute).pgm_hash)) {
         return;
     }
     if (pipelined) {

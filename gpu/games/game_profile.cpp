@@ -12,9 +12,10 @@ namespace Game {
 
 // One per game (games/<game>.cpp).
 extern const Profile BloodborneProfile;
+extern const Profile SekiroProfile;
 
 namespace {
-constexpr std::array<const Profile*, 1> Profiles = {&BloodborneProfile};
+constexpr std::array<const Profile*, 2> Profiles = {&BloodborneProfile, &SekiroProfile};
 std::atomic<const Profile*> active{nullptr};
 } // namespace
 
@@ -46,6 +47,55 @@ bool IsDynamicWriter(std::uint64_t guest_rip) {
     return profile && std::ranges::any_of(profile->dynamic_writers, [&](const CodeRange& r) {
                return guest_rip >= r.begin && guest_rip < r.end;
            });
+}
+
+bool ShouldSkipGraphicsPass(std::uint64_t vs_hash, std::uint64_t ps_hash) {
+    const Profile* profile = Active();
+    if (!profile) {
+        return false;
+    }
+    static const bool skip_shadows = [] {
+        const char* e = std::getenv("BB_SEKIRO_SKIP_SHADOWS");
+        return e && e[0] == '1';
+    }();
+    static const bool skip_ssao = [] {
+        const char* e = std::getenv("BB_SEKIRO_SKIP_SSAO");
+        return e && e[0] == '1';
+    }();
+    if (skip_shadows && !profile->shadow_shaders.empty()) {
+        for (const auto& s : profile->shadow_shaders) {
+            if (s.vs == vs_hash && s.ps == ps_hash) {
+                return true;
+            }
+        }
+    }
+    if (skip_ssao && !profile->ssao_shaders.empty()) {
+        for (const auto& s : profile->ssao_shaders) {
+            if (s.vs == vs_hash && s.ps == ps_hash) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool ShouldSkipComputePass(std::uint64_t cs_hash) {
+    const Profile* profile = Active();
+    if (!profile || profile->volumetric_compute_shaders.empty()) {
+        return false;
+    }
+    static const bool skip_vol = [] {
+        const char* e = std::getenv("BB_SEKIRO_SKIP_VOLUMETRICS");
+        return e && e[0] == '1';
+    }();
+    if (skip_vol) {
+        for (std::uint64_t h : profile->volumetric_compute_shaders) {
+            if (h == cs_hash) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 } // namespace Game

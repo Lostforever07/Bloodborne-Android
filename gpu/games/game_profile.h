@@ -22,6 +22,11 @@ struct CoreServices {
     void (*fresh_range)(std::uint64_t address, std::uint64_t size) = nullptr;
 };
 
+/// Vertex/Fragment GCN program hash pair (ps == 0 matches depth-only passes).
+struct ShaderPair {
+    std::uint64_t vs = 0, ps = 0;
+};
+
 struct Profile {
     const char* name = nullptr;
     /// The param.sfo TITLE_IDs it is for.
@@ -36,6 +41,9 @@ struct Profile {
     /// A compute shader (GCN program hash) that only copies buffers, into memory the translator
     /// reads on the CPU: its stores go through to the game's memory; 0 = none known.
     std::uint64_t buffer_copy_shader = 0;
+    std::span<const ShaderPair> shadow_shaders;
+    std::span<const ShaderPair> ssao_shaders;
+    std::span<const std::uint64_t> volumetric_compute_shaders;
 };
 
 /// Chooses the profile for the game by its TITLE_ID (bbgpu_init). BB_GAME_PROFILE=none runs the
@@ -53,5 +61,11 @@ inline std::uint64_t BufferCopyShader() {
 
 /// Whether guest_rip is in code the active profile knows to write per-frame data.
 bool IsDynamicWriter(std::uint64_t guest_rip);
+
+/// Whether the active profile wants to skip this graphics draw based on user Effects toggles.
+bool ShouldSkipGraphicsPass(std::uint64_t vs_hash, std::uint64_t ps_hash);
+
+/// Whether the active profile wants to skip this compute dispatch based on user Effects toggles.
+bool ShouldSkipComputePass(std::uint64_t cs_hash);
 
 } // namespace Game
