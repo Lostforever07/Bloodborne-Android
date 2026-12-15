@@ -274,13 +274,10 @@ jobs:
           assert "cameraStop" in t2 and "dx/22f" in t2, "TouchControllerOverlay.java PUBG swipe patch did not match"
           p.write_text(t2)
 
-          # 17. Trim idle large & ring staging buffers quickly (stops 1.52 GB Dedicated staging leak)
+          # 17. Verify tightened staging pool trim values in repo (120 / 30 / 2 prewarm blocks)
           p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_staging_buffer_pool.cpp")
           t = p.read_text()
-          t2 = t.replace("constexpr u64 RING_IDLE_FRAMES = 3000;", "constexpr u64 RING_IDLE_FRAMES = 300;")
-          t2 = t2.replace("constexpr u64 LARGE_IDLE_FRAMES = 3000;", "constexpr u64 LARGE_IDLE_FRAMES = 120;")
-          assert t2 != t and "LARGE_IDLE_FRAMES = 120;" in t2, "vk_staging_buffer_pool.cpp trim patch did not match"
-          p.write_text(t2)
+          assert "RING_IDLE_FRAMES = 120;" in t and "LARGE_IDLE_FRAMES = 30;" in t and "PREWARM_BLOCKS = 2;" in t, "vk_staging_buffer_pool.cpp trim patch did not match"
 
           print(f"All 18 DS3 build patches verified! Total strcmp->bb_nid_cmp sites: {total_nid_patches}")
           PY
