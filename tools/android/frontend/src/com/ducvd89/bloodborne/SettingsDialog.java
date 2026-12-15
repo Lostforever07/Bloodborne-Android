@@ -476,6 +476,71 @@ final class SettingsDialog {
             }).show();
     }
 
+    /** Sekiro v1.06 runtime patches (pure data resolution + illusion FPS patches, no AOT rebuild). */
+    void showPatches() {
+        load();
+        LinearLayout box=new LinearLayout(activity); box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24),dp(8),dp(24),dp(8));
+
+        TextView h1=new TextView(activity); h1.setTextSize(15); h1.setTextColor(0xffc6ad76);
+        h1.setText("Internal Resolution (Sekiro v1.06)"); h1.setPadding(0,dp(4),0,dp(4));
+        box.addView(h1);
+        final String[] resKeys={"720p","540p","480p","1080p"};
+        final String[] resLabels={
+            "720p (1280x720) - Recommended",
+            "540p (960x540) - High FPS",
+            "480p (854x480) - Max FPS",
+            "1080p (1920x1080) - Original PS4"
+        };
+        String curRes=get("sekiro_res_patch","720p");
+        final android.widget.RadioGroup rgRes=new android.widget.RadioGroup(activity);
+        for (int i=0;i<resKeys.length;++i) {
+            android.widget.RadioButton rb=new android.widget.RadioButton(activity);
+            rb.setId(100+i); rb.setText(resLabels[i]); rb.setTextSize(14);
+            rgRes.addView(rb);
+            if (resKeys[i].equals(curRes)) rgRes.check(100+i);
+        }
+        if (rgRes.getCheckedRadioButtonId()==-1) rgRes.check(100);
+        box.addView(rgRes);
+
+        TextView h2=new TextView(activity); h2.setTextSize(15); h2.setTextColor(0xffc6ad76);
+        h2.setText("Frame Rate Patch (illusion v1.06)"); h2.setPadding(0,dp(14),0,dp(4));
+        box.addView(h2);
+        final String[] fpsKeys={"60fps","30fps","off"};
+        final String[] fpsLabels={
+            "60 FPS Unlock",
+            "30 FPS Proper Frame Pacing",
+            "Off (Original 30 FPS)"
+        };
+        String curFps=get("sekiro_fps_patch","60fps");
+        final android.widget.RadioGroup rgFps=new android.widget.RadioGroup(activity);
+        for (int i=0;i<fpsKeys.length;++i) {
+            android.widget.RadioButton rb=new android.widget.RadioButton(activity);
+            rb.setId(200+i); rb.setText(fpsLabels[i]); rb.setTextSize(14);
+            rgFps.addView(rb);
+            if (fpsKeys[i].equals(curFps)) rgFps.check(200+i);
+        }
+        if (rgFps.getCheckedRadioButtonId()==-1) rgFps.check(200);
+        box.addView(rgFps);
+
+        TextView note=new TextView(activity); note.setTextSize(12); note.setAlpha(0.7f);
+        note.setText("Applied cleanly at launch without rebuilding Native CPU. Apply restarts the game.");
+        note.setPadding(0,dp(10),0,0);
+        box.addView(note);
+
+        ScrollView scroll=new ScrollView(activity); scroll.addView(box);
+        new AlertDialog.Builder(activity).setTitle("Patches").setView(scroll)
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Apply & Restart",(d,w) -> {
+                int ri=rgRes.getCheckedRadioButtonId()-100;
+                int fi=rgFps.getCheckedRadioButtonId()-200;
+                Map<String,String> changed=new LinkedHashMap<>();
+                changed.put("sekiro_res_patch",(ri>=0 && ri<resKeys.length) ? resKeys[ri] : "720p");
+                changed.put("sekiro_fps_patch",(fi>=0 && fi<fpsKeys.length) ? fpsKeys[fi] : "60fps");
+                apply(changed);
+            }).show();
+    }
+
     /** Cheats (applied when the game starts: Apply restarts it). */
     void showCheats(boolean online) {
         load();

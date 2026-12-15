@@ -296,6 +296,11 @@ if [ -z "${BB_TEXTURE_QUALITY:-}" ]; then
     esac
 fi
 export BB_TEXTURE_QUALITY
+export BB_SEKIRO_RES="${BB_SEKIRO_RES:-$(setting sekiro_res_patch)}"
+[ -z "$BB_SEKIRO_RES" ] && export BB_SEKIRO_RES=720p
+export BB_SEKIRO_FPS_PATCH="${BB_SEKIRO_FPS_PATCH:-$(setting sekiro_fps_patch)}"
+[ -z "$BB_SEKIRO_FPS_PATCH" ] && export BB_SEKIRO_FPS_PATCH=60fps
+export BB_UBO="${BB_UBO:-1}"
 # The game's language (language: a PS4 system language id, 1 English US when missing or unknown; the game reads
 # it at start). BB_LANGUAGE in bionic-local.sh overrides.
 if [ -z "${BB_LANGUAGE:-}" ]; then

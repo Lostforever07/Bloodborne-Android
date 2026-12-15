@@ -345,6 +345,10 @@ public final class MainActivity extends Activity {
             new SettingsDialog(this,new File(BASE,"bbport.ini"),this::restartGame).showCheats(online.playingOnline());
         });
         modsItem=menuItem("ic_extension","Mods","",() -> { closeDrawer(); mods.show(); });
+        menuItem("ic_tune","Patches","Resolution & FPS patches",() -> {
+            closeDrawer();
+            new SettingsDialog(this,new File(BASE,"bbport.ini"),this::restartGame).showPatches();
+        });
         atlasItem=menuItem("ic_map","Hunter's Atlas","",() -> { closeDrawer(); showAtlas(); });
         onlineItem=menuItem("ic_online","Online","",() -> { closeDrawer(); showOnline(); });
         nativeCpuItem=menuItem("ic_cpu","Native CPU (required)","",() -> { closeDrawer(); nativeCpu.show(); });

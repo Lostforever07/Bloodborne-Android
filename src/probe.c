@@ -1069,6 +1069,46 @@ int main(int argc, char **argv) {
         }
     }
     protect(traps, round_page((import_count + 1) * 32), 5);
+    {
+        /* Sekiro v1.06 runtime patches (byte-verified; pure data resolution + illusion FPS patches) */
+        const char *sres = getenv("BB_SEKIRO_RES");
+        if (sres && size > 0x3e29d4cULL) {
+            uint32_t cur_w = 0, cur_h = 0;
+            memcpy(&cur_w, image + 0x3e29d44ULL, 4);
+            memcpy(&cur_h, image + 0x3e29d48ULL, 4);
+            if (cur_w == 1920 && cur_h == 1080) {
+                uint32_t nw = 1920, nh = 1080;
+                if (strcmp(sres, "720p") == 0) { nw = 1280; nh = 720; }
+                else if (strcmp(sres, "540p") == 0) { nw = 960; nh = 540; }
+                else if (strcmp(sres, "480p") == 0) { nw = 854; nh = 480; }
+                if (nw != 1920) {
+                    memcpy(image + 0x3e29d44ULL, &nw, 4);
+                    memcpy(image + 0x3e29d48ULL, &nh, 4);
+                    printf("Sekiro patch: internal resolution 1920x1080 -> %ux%u (+0x3e29d44)\n", nw, nh);
+                }
+            }
+        }
+        const char *sfps = getenv("BB_SEKIRO_FPS_PATCH");
+        if (sfps && size > 0x30cdc33ULL && image[0x1f66f27ULL] == 0x94) {
+            if (strcmp(sfps, "60fps") == 0) {
+                static const unsigned char orig60[6] = {0x0f,0x84,0xab,0x15,0x00,0x00};
+                static const unsigned char pat60[6]  = {0x48,0xe9,0x6b,0x00,0x00,0x00};
+                if (memcmp(image + 0x1f670c3ULL, orig60, 6) == 0) {
+                    image[0x1f66f27ULL] = 0x95;
+                    memcpy(image + 0x1f670c3ULL, pat60, 6);
+                    printf("Sekiro patch: 60 FPS unlock applied\n");
+                }
+            } else if (strcmp(sfps, "30fps") == 0) {
+                static const unsigned char orig30[12] = {0x41,0x39,0x85,0x34,0x04,0x00,0x00,0x74,0x1a,0x85,0xc0,0x41};
+                static const unsigned char pat30[12]  = {0xbf,0x00,0x01,0x11,0x4e,0xbe,0x01,0x00,0x00,0x00,0xeb,0x12};
+                if (memcmp(image + 0x30cdc27ULL, orig30, 12) == 0) {
+                    image[0x1f66f27ULL] = 0x95;
+                    memcpy(image + 0x30cdc27ULL, pat30, 12);
+                    printf("Sekiro patch: 30 FPS proper pacing applied\n");
+                }
+            }
+        }
+    }
     protect(image, round_page(size), 4);
     int executable_entry = 0;
     for (uint64_t i = 0; i < ns; ++i) {
