@@ -1054,10 +1054,10 @@ int main(int argc, char **argv) {
         }
     }
     protect(traps, round_page((import_count + 1) * 32), 5);
-    protect(image, round_page(size), 0);
+    protect(image, round_page(size), 4);
     int executable_entry = 0;
     for (uint64_t i = 0; i < ns; ++i) {
-        protect(image + segments[i].address, round_page(segments[i].size), (unsigned)segments[i].flags);
+        protect(image + segments[i].address, round_page(segments[i].size), (unsigned)segments[i].flags | 4);
         if ((segments[i].flags & 1) && entry >= segments[i].address && entry - segments[i].address < segments[i].size)
             executable_entry = 1;
     }

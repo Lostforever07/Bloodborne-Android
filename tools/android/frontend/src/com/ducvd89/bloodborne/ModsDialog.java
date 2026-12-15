@@ -174,7 +174,7 @@ final class ModsDialog {
         master.setChecked(masterWas); master.setPadding(0,dp(6),0,dp(6));
         box.addView(master);
         TextView note=new TextView(activity); note.setTextSize(13); note.setAlpha(0.8f);
-        note.setText("Mods must be made for Sekiro 1.09. Mods that change the game's files take effect when the game restarts.");
+        note.setText("Mods must be made for Sekiro 1.06. Mods that change the game's files take effect when the game restarts.");
         box.addView(note);
         folderText=new TextView(activity); folderText.setTextSize(13); folderText.setTextColor(TEXT);
         folderText.setPadding(0,dp(10),0,0);

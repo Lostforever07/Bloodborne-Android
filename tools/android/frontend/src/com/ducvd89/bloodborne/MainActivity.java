@@ -559,7 +559,7 @@ public final class MainActivity extends Activity {
     private View donateBadge() {
         LinearLayout pill=new LinearLayout(this); pill.setGravity(Gravity.CENTER_VERTICAL);
         pill.setPadding(dp(4),dp(3),dp(5),dp(3));
-        pill.setContentDescription("Buy me a Claude token");
+        pill.setContentDescription("Buy me a Claude token"); pill.setVisibility(View.GONE);
         pill.setFocusable(true); pill.setClickable(true);
         pill.setOnClickListener(v -> {
             try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://paypal.me/Ducvd89"))); }

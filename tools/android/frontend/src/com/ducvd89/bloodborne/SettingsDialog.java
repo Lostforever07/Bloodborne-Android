@@ -501,7 +501,7 @@ final class SettingsDialog {
             box.addView(note);
         }
         TextView restartNote=new TextView(activity); restartNote.setTextSize(13); restartNote.setAlpha(0.7f);
-        restartNote.setText("For Sekiro 1.09 offline play. They switch at once, while you play.");
+        restartNote.setText("For Sekiro 1.06 offline play. They switch at once, while you play.");
         restartNote.setPadding(0,dp(8),0,0);
         box.addView(restartNote);
         ScrollView scroll=new ScrollView(activity); scroll.addView(box);

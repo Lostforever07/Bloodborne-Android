@@ -317,7 +317,7 @@ final class PkgInstaller {
         if (title == null) title = contentId.length() > 7 ? contentId.substring(7, Math.min(16, contentId.length())) : "";
         String version = Sfo.text(sfo, "APP_VER");
         if (!ModLoader.SERIALS.contains(title) || (version != null && !version.equals(MOD_VERSION)))
-            return "This PKG is for " + title + " version " + (version == null ? "?" : version) + "; only Sekiro 1.09 mods are supported";
+            return "This PKG is for " + title + " version " + (version == null ? "?" : version) + "; only Sekiro 1.06 mods are supported";
         return null;
     }
 

@@ -89,7 +89,7 @@ final class FrameGenDialog {
             TextView warning=note(box,"FSR 3.1 frame generation is on (Graphics settings): turn it off to use Lossless Scaling",1f);
             warning.setTypeface(Typeface.DEFAULT,Typeface.BOLD); warning.setTextSize(14);
         }
-        note(box,"Bloodframe is this app's frame generation engine. It adds generated frames between the game's own, "
+        note(box,"Frame Generation adds generated frames between the game's own, "
             +"for smoother motion, with one of two models: Lossless Scaling's frame generation (LSFG 3.1, from your own "
             +"Lossless.dll) or MAKO-FG (included with the app). It adds a little input lag "
             +"and works best when the game already runs at 30 FPS or more.",0.8f);
@@ -158,7 +158,7 @@ final class FrameGenDialog {
         final TextView makoStatus=new TextView(activity); makoStatus.setTextSize(13); makoStatus.setPadding(0,0,0,dp(2));
         makoBox.addView(makoStatus);
         makoStatus.setText(makoReady ? "MAKO-FG "+MakoModel.VERSION+" model: ready" : "MAKO-FG model: not in this build of the app");
-        note(makoBox,"Bloodframe runs the released MAKO-FG "+MakoModel.VERSION+" blend with its own motion "
+        note(makoBox,"This engine runs the released MAKO-FG "+MakoModel.VERSION+" blend with its own motion "
             +"estimation: this is not the official MAKO-FG runtime, and fast turns, repeating textures and scene cuts can "
             +"show artifacts. SDR only; performance mode makes its motion search lighter, FP16 applies to that search "
             +"(the MAKO-FG blend is always full precision).",0.7f);
@@ -202,7 +202,7 @@ final class FrameGenDialog {
         }
 
         ScrollView scroll=new ScrollView(activity); scroll.addView(box);
-        AlertDialog.Builder dialog=new AlertDialog.Builder(activity).setTitle("Bloodframe").setView(scroll);
+        AlertDialog.Builder dialog=new AlertDialog.Builder(activity).setTitle("Frame Generation").setView(scroll);
         if (fsr) {
             dialog.setPositiveButton("Close",null);
         } else {
