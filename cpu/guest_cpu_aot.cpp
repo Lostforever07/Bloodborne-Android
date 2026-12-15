@@ -381,7 +381,64 @@ struct Gran {
     std::atomic<uint64_t> entries {0}, rejected {0};
 } G;
 
+// Write-once cache of granular targets proven to be accepted by their unit (s->_pad1 == 0).
+static constexpr uint32_t kGranCacheSize = 32768;
+static constexpr uint32_t kGranCacheMask = kGranCacheSize - 1;
+struct GranCacheSlot {
+    uint64_t offset; // 0 = empty, 1 = initializing, >= 2 = verified guest offset
+    UnitFn fn;
+};
+static GranCacheSlot g_gran_cache[kGranCacheSize];
+static thread_local uint64_t tl_pending_gran_off = 0;
+static thread_local UnitFn tl_pending_gran_fn = nullptr;
+
+static inline uint32_t GranCacheHash(uint64_t offset) {
+    uint64_t h = offset * 0x9e3779b97f4a7c15ULL;
+    return static_cast<uint32_t>(h ^ (h >> 32)) & kGranCacheMask;
+}
+
+static inline UnitFn GranCacheLookup(uint64_t offset) {
+    if (offset < 2) return nullptr;
+    const uint32_t base = GranCacheHash(offset);
+    for (uint32_t i = 0; i < 8; ++i) {
+        GranCacheSlot& slot = g_gran_cache[(base + i) & kGranCacheMask];
+        const uint64_t k = __atomic_load_n(&slot.offset, __ATOMIC_ACQUIRE);
+        if (k == offset) return __atomic_load_n(&slot.fn, __ATOMIC_RELAXED);
+        if (k == 0) return nullptr;
+    }
+    return nullptr;
+}
+
+static inline void GranCacheInsert(uint64_t offset, UnitFn fn) {
+    if (offset < 2 || !fn) return;
+    const uint32_t base = GranCacheHash(offset);
+    for (uint32_t i = 0; i < 8; ++i) {
+        GranCacheSlot& slot = g_gran_cache[(base + i) & kGranCacheMask];
+        const uint64_t k = __atomic_load_n(&slot.offset, __ATOMIC_ACQUIRE);
+        if (k == offset) return;
+        if (k == 0) {
+            uint64_t expected = 0;
+            if (__atomic_compare_exchange_n(&slot.offset, &expected, 1ULL, false,
+                                            __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+                __atomic_store_n(&slot.fn, fn, __ATOMIC_RELAXED);
+                __atomic_store_n(&slot.offset, offset, __ATOMIC_RELEASE);
+                return;
+            }
+            if (expected == offset) return;
+        }
+    }
+}
+
+static inline void GranCacheFlushPending(GuestState* s) {
+    if (__builtin_expect(tl_pending_gran_off != 0, 0) && s->_pad1 == 0) {
+        GranCacheInsert(tl_pending_gran_off, tl_pending_gran_fn);
+        tl_pending_gran_off = 0;
+        tl_pending_gran_fn = nullptr;
+    }
+}
+
 bool GranularEntry(GuestState* s, uint64_t target, Thread* t) {
+    GranCacheFlushPending(s);
     if (!G.flags) return false;
     const uint64_t offset = target - E.base;
     if (offset >= E.size) return false;
@@ -392,10 +449,17 @@ bool GranularEntry(GuestState* s, uint64_t target, Thread* t) {
     if (offset >= f->end || !G.flags[f - G.funcs]) return false;
     for (uint32_t u = f->first; u < f->first + f->count; ++u) {
         UnitFn fn = __atomic_load_n(&E.fns[u], __ATOMIC_ACQUIRE);
+        const uint64_t prev_off = tl_pending_gran_off;
+        const UnitFn prev_fn = tl_pending_gran_fn;
+        tl_pending_gran_off = offset;
+        tl_pending_gran_fn = fn;
         s->rip = target;
         s->_pad1 = 1;
         fn(s);
+        tl_pending_gran_off = prev_off;
+        tl_pending_gran_fn = prev_fn;
         if (s->_pad1 == 0) {                      // the unit took it and ran the code from there
+            GranCacheInsert(offset, fn);
             if (E.stats) { ++t->unit_dispatch; G.entries.fetch_add(1, std::memory_order_relaxed); }
             return true;
         }
@@ -935,6 +999,7 @@ BBR_EXPORT void bbr_unwound(GuestState* s) {
     --t->unwound_depth;
 }
 BBR_EXPORT void bbr_dispatch_tail(GuestState* s) {
+    GranCacheFlushPending(s);
     const uint64_t target = s->rip;
     const uint64_t offset = target - E.base;
     if (__builtin_expect(offset < E.size, 1)) {
@@ -942,29 +1007,10 @@ BBR_EXPORT void bbr_dispatch_tail(GuestState* s) {
             if (E.stats) ++Current()->unit_dispatch;
             [[clang::musttail]] return fn(s);
         }
-        // Tail-call single-match granular entries directly so granular switch/VM loops never grow the host stack.
-        if (G.flags && E.ends) {
-            const GranRec* end = G.funcs + G.nfuncs;
-            const GranRec* f = std::upper_bound(G.funcs, end, offset, [](uint64_t v, const GranRec& r) { return v < r.start; });
-            if (f != G.funcs) {
-                --f;
-                if (offset < f->end && G.flags[f - G.funcs]) {
-                    uint32_t match = ~0u, nmatch = 0;
-                    for (uint32_t u = f->first; u < f->first + f->count; ++u) {
-                        if (E.units[u].vaddr <= offset && offset < E.ends[u]) {
-                            match = u;
-                            ++nmatch;
-                        }
-                    }
-                    if (nmatch == 1) {
-                        if (UnitFn fn = __atomic_load_n(&E.fns[match], __ATOMIC_ACQUIRE)) {
-                            s->rip = target;
-                            s->_pad1 = 1;
-                            [[clang::musttail]] return fn(s);
-                        }
-                    }
-                }
-            }
+        if (UnitFn fn = GranCacheLookup(offset)) {
+            s->rip = target;
+            s->_pad1 = 1;
+            [[clang::musttail]] return fn(s);
         }
     }
     Slow(s, target, true);
