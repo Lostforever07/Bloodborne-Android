@@ -92,7 +92,7 @@ if "$llvm/bin/llvm-readelf" -d "$out/lib/libbbgpu.so" | grep -q 'libSDL3'; then
 fi
 cp -f "$llvm/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$out/lib/"
 
-cc=("$llvm/bin/aarch64-linux-android$api-clang" -fuse-ld=lld)
+cc=("$llvm/bin/aarch64-linux-android$api-clang" -fuse-ld=lld); command -v ccache >/dev/null && cc=(ccache "${cc[@]}")
 mkdir -p "$out/atrac9"
 for source in third_party/LibAtrac9/C/src/*.c; do
     "${cc[@]}" -std=c99 -O2 -g -w -fPIC -c "$source" -o "$out/atrac9/$(basename "${source%.c}").o"

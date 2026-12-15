@@ -32,6 +32,7 @@ final class RecompAssets {
     }
     /** variants/CATALOG_HASH of the APK (the catalog hash of the catalogs it ships, one hex line), or null when this APK has none. */
     static String catalogHash(Context c) {
+        if (true) return null;
         try (InputStream in = c.getAssets().open(ASSET + "/variants/CATALOG_HASH")) {
             String t = new String(readAll(in), StandardCharsets.UTF_8).trim();
             int nl = t.indexOf('\n');

@@ -42,7 +42,7 @@ final class AotBuild {
                                 boolean keepWork, String manifest) {
         List<String> c = new ArrayList<>();
         c.add(recomp);
-        c.addAll(Arrays.asList("--boot", boot, "--game-dir", gameDir, "--bundle-dir", bundleDir, "--variants", variantsDir,
+        c.addAll(Arrays.asList("--boot", boot, "--game-dir", gameDir, "--bundle-dir", bundleDir,
             "--so", work + "/libbbaot.so", "--stats", work + "/compile.txt", "--jobs", String.valueOf(jobs),
             "--shards", String.valueOf(SHARDS), "-O1", "--no-nice", "--progress", "--resume"));
         if (manifest != null) c.addAll(Arrays.asList("--manifest", manifest)); // optional: from the PC, the tool ignores one that does not fit
