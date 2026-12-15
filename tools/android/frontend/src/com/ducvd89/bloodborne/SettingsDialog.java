@@ -369,11 +369,7 @@ final class SettingsDialog {
         TextView fpsNote=new TextView(activity); fpsNote.setTextSize(13); fpsNote.setAlpha(0.7f);
         fpsNote.setText("Hooks in the game's code give it each frame's real time, so it keeps its speed at any limit.");
         box.addView(fpsNote);
-        final Switch speedFloor=toggle(box,"Keep game speed when FPS drops (down to 20 FPS)",!"30".equals(get("speed_floor","20")));
-        TextView speedNote=new TextView(activity); speedNote.setTextSize(13); speedNote.setAlpha(0.7f);
-        speedNote.setText("Below 30 FPS the game normally runs in slow motion; with this on, it keeps real time down to 20 FPS. "
-            +"Turn off if physics or animations misbehave.");
-        box.addView(speedNote);
+        
         heading(box,"VSync");
         final Switch vsync=toggle(box,"VSync","1".equals(get("vsync","0")));
         TextView vsyncNote=new TextView(activity); vsyncNote.setTextSize(13); vsyncNote.setAlpha(0.7f);
@@ -392,14 +388,7 @@ final class SettingsDialog {
         };
         for (Switch c:cores) c.setOnCheckedChangeListener(keepOne);
 
-        heading(box,"Game effects");
-        final Switch[] effects=new Switch[EFFECTS.length];
-        for (int i=0;i<EFFECTS.length;++i) effects[i]=toggle(box,EFFECTS[i][1],"1".equals(get(EFFECTS[i][0],EFFECTS[i][2])));
-
-        heading(box,"Model detail");
-        int lod=1;
-        for (int i=0;i<LOD_VALUES.length;++i) if (LOD_VALUES[i].equals(get("model_lod","0"))) lod=i;
-        final RadioGroup lods=choices(box,LOD_NAMES,lod);
+        
 
         heading(box,"Texture quality");
         final RadioGroup textures=choices(box,TEXTURE_NAMES,indexOf(TEXTURE_VALUES,get("texture_quality","auto"),0));
@@ -419,15 +408,15 @@ final class SettingsDialog {
                 changed.put("upscaler",UPSCALER_VALUES[Math.max(0,checkedIndex(upscalers))]);
                 changed.put("fps_limit",FPS_VALUES[Math.max(0,checkedIndex(fpsLimit))]);
                 changed.put("frame_generation",frameGen.isChecked() && checkedIndex(upscalers)==FSR3 && !lossless ? "1" : "0");
-                changed.put("speed_floor",speedFloor.isChecked() ? "20" : "30");
+                
                 changed.put("vsync",vsync.isChecked() ? "1" : "0");
                 changed.put("thor_cpus",cpuList(cores));
                 changed.put("preset",String.valueOf(Math.max(0,checkedIndex(presets))));
                 changed.put("sharpen",sharpen.isChecked() ? "1" : "0");
                 changed.put("sharpness",String.format(Locale.ROOT,"%.2f",sharpness.getProgress()/100f));
                 changed.put("show_fps",fps.isChecked() ? "1" : "0");
-                for (int i=0;i<EFFECTS.length;++i) changed.put(EFFECTS[i][0],effects[i].isChecked() ? "1" : "0");
-                changed.put("model_lod",LOD_VALUES[Math.max(0,checkedIndex(lods))]);
+                
+                
                 changed.put("texture_quality",TEXTURE_VALUES[Math.max(0,checkedIndex(textures))]);
                 apply(changed);
             }).show();

@@ -20,7 +20,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- allowAudioPlaybackCapture: screen recorders may record the game's sound (targetSdk 28 apps
          are not capturable by default on Android 10+). -->
-    <application android:label="Bloodborne" android:icon="@drawable/icon"
+    <application android:label="Sekiro" android:icon="@drawable/icon"
         android:theme="@style/GameTheme"
         android:allowBackup="false" android:extractNativeLibs="true" android:isGame="true" android:appCategory="game"
         android:requestLegacyExternalStorage="true"
@@ -47,7 +47,7 @@
         <!-- The native code build (AotBuildService): runs libbbrecomp.so, the Rebuild Tool, on the game image. -->
         <service android:name="com.ducvd89.bloodborne.AotBuildService" android:exported="false" />
         <!-- Serves the problem report's zip (files/reports) to the share sheet; see ReportProvider. -->
-        <provider android:name="com.ducvd89.bloodborne.ReportProvider" android:authorities="com.ducvd89.bloodborne.reports"
+        <provider android:name="com.ducvd89.bloodborne.ReportProvider" android:authorities="com.lostforever07.sekiro.reports"
             android:exported="false" android:grantUriPermissions="true" />
     </application>
 </manifest>

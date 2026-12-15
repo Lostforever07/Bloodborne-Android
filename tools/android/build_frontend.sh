@@ -127,6 +127,7 @@ fi
 debug_args=()
 [[ ${BB_DEBUGGABLE:-0} == 1 ]] && debug_args=(--debug-mode)
 "$build_tools/aapt" package -f -M "$manifest" "${debug_args[@]}" \
+    --rename-manifest-package com.lostforever07.sekiro \
     -S "$out/res" -A "$out/assets" -I "$android_jar" -0 payload -0 zip -F "$out/unsigned.apk"
 python3 - "$out" <<'PY'
 import sys, zipfile

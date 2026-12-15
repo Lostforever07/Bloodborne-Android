@@ -52,6 +52,8 @@ public final class MainActivity extends Activity {
     private LinearLayout drawer;
     private LinearLayout drawerItems;
     private TextView status;
+    private FrameLayout homeScreen;
+    private TextView homeStatus;
     private View resume;
     private LinearLayout pauseItem;
     private TextView pausedChip;
@@ -215,8 +217,7 @@ public final class MainActivity extends Activity {
                 if (displayReady) attach(h);
                 // Returning from the installer's pickers recreates the surface: the installer owns the flow then
                 // (installEnded asks for the folder when it ends without a game).
-                else if (!hasGame()) { pendingHolder=h; if (!installer.active()) askGameFolder(false); }
-                else if (!startingDisplay) { startingDisplay=true; worker.execute(() -> startDisplay(h)); }
+                else { pendingHolder=h; main.post(MainActivity.this::refreshHome); }
             }
             @Override public void surfaceChanged(SurfaceHolder h,int format,int w,int height) {}
             // BbPresent drops the game's frames while there is no surface.
@@ -224,7 +225,7 @@ public final class MainActivity extends Activity {
         });
         // Touches on the game display send no mouse input (the game is played with a controller).
         surface.setOnTouchListener((v,e) -> true);
-        status=text("Starting Bloodborne…",18,0xffc6ad76); status.setGravity(Gravity.CENTER);
+        status=text("Starting Sekiro…",18,0xffc6ad76); status.setGravity(Gravity.CENTER);
         screen.addView(status,frame(-1,-1,Gravity.CENTER));
         status.setClickable(false);
 
@@ -319,7 +320,7 @@ public final class MainActivity extends Activity {
         drawer.addView(body,new LinearLayout.LayoutParams(-1,0,1));
 
         // The game's weathered serif look: IM Fell English (OFL, res/font), the plain serif if it cannot load.
-        TextView title=text("Bloodborne",30,0xffe8dfc9); title.setTypeface(Typeface.SERIF,Typeface.BOLD);
+        TextView title=text("SEKIRO",30,0xffe8dfc9); title.setTypeface(Typeface.SERIF,Typeface.BOLD);
         try { title.setTypeface(getResources().getFont(getResources().getIdentifier("im_fell_english","font",getPackageName()))); }
         catch (Exception ex) { android.util.Log.w("Bloodborne","title font: "+ex); }
         title.setLetterSpacing(0.02f); title.setPadding(dp(10),0,0,0); title.setSingleLine(true);
@@ -348,7 +349,7 @@ public final class MainActivity extends Activity {
         onlineItem=menuItem("ic_online","Online","",() -> { closeDrawer(); showOnline(); });
         nativeCpuItem=menuItem("ic_cpu","Native CPU (required)","",() -> { closeDrawer(); nativeCpu.show(); });
         menuItem("ic_refresh","Restart game","Unsaved progress is lost",() -> new AlertDialog.Builder(this)
-            .setTitle("Restart Bloodborne?").setMessage("Any unsaved progress will be lost.")
+            .setTitle("Restart Sekiro?").setMessage("Any unsaved progress will be lost.")
             .setNegativeButton("Cancel",null).setPositiveButton("Restart",(dialog,which) -> restartGame()).show());
 
         section("Graphics");
@@ -357,7 +358,7 @@ public final class MainActivity extends Activity {
             new SettingsDialog(this,new File(BASE,"bbport.ini"),this::restartGame).show();
         });
         // Lossless Scaling frame generation: applies at once, no restart (bbport/lsfg.state, which libbbgpu follows).
-        frameGenItem=menuItem("ic_layers","Bloodframe","",() -> {
+        frameGenItem=menuItem("ic_layers","Frame generation","",() -> {
             closeDrawer();
             SettingsDialog ini=new SettingsDialog(this,new File(BASE,"bbport.ini"),this::restartGame);
             new FrameGenDialog(this,ini,new File(BASE,"lsfg.state"),lossless,this::pickRefreshRate).show();
@@ -390,7 +391,7 @@ public final class MainActivity extends Activity {
         menuItem("ic_restore","Restore saves","From a backup folder",() -> { closeDrawer(); askRestoreSaves(); });
         saveLocationItem=menuItem("ic_folder","Save location","",() -> { closeDrawer(); askSaveLocation(); });
         menuItem("ic_exit","Quit game",null,() -> new AlertDialog.Builder(this)
-            .setTitle("Quit Bloodborne?").setMessage("Any unsaved progress will be lost.")
+            .setTitle("Quit Sekiro?").setMessage("Any unsaved progress will be lost.")
             .setNegativeButton("Cancel",null).setPositiveButton("Quit",(dialog,which) -> finish()).show());
 
         section("App");
@@ -405,18 +406,146 @@ public final class MainActivity extends Activity {
         String version="";
         try { version=" "+getPackageManager().getPackageInfo(getPackageName(),0).versionName; }
         catch (Exception ignored) {}
-        TextView about=text("Bloodborne for Android"+version,12,0xff8e9097);
+        TextView about=text("Sekiro Android Native"+version,12,0xff8e9097);
         about.setPadding(dp(24),dp(8),dp(14),0);
         drawer.addView(about,new LinearLayout.LayoutParams(-1,-2));
-        TextView credit=text("by ducvd89@gmail.com\ngithub.com/ducvd89/Bloodborne-Android",10,0xff6f7178);
+        TextView credit=text("Sekiro port (based on Bloodborne-Android & shadPS4)",10,0xff6f7178);
         credit.setPadding(dp(24),dp(2),dp(14),dp(14));
         drawer.addView(credit,new LinearLayout.LayoutParams(-1,-2));
+        for (View v : new View[]{gameSettingsItem, cheatsItem, atlasItem, onlineItem, updateItem}) {
+            if (v != null) v.setVisibility(View.GONE);
+        }
+        status.setVisibility(View.GONE);
+        buildHomeScreen();
+        screen.addView(homeScreen, frame(-1, -1, Gravity.FILL));
         screen.addView(drawer,frame(dp(320),-1,Gravity.LEFT));
         setContentView(screen);
     }
 
+    private void buildHomeScreen() {
+        homeScreen = new FrameLayout(this);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+            new int[]{0xff180a0b, 0xff0b0b0f, 0xff09090c});
+        homeScreen.setBackground(bg);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setGravity(Gravity.CENTER_VERTICAL);
+        root.setPadding(dp(44), dp(28), dp(44), dp(28));
+
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView tag = text("PS4 NATIVE ARM64 PORT", 11, 0xffd4af6a);
+        tag.setLetterSpacing(0.22f);
+        tag.setTypeface(Typeface.DEFAULT_BOLD);
+        left.addView(tag);
+
+        TextView title = text("SEKIRO", 46, 0xfff5efe2);
+        title.setTypeface(Typeface.SERIF, Typeface.BOLD);
+        title.setLetterSpacing(0.12f);
+        left.addView(title);
+
+        TextView sub = text("SHADOWS DIE TWICE", 15, 0xffb83227);
+        sub.setTypeface(Typeface.SERIF, Typeface.BOLD);
+        sub.setLetterSpacing(0.25f);
+        left.addView(sub);
+
+        homeStatus = text("Checking game files…", 13, 0xffa6a8b2);
+        homeStatus.setPadding(0, dp(14), 0, dp(22));
+        left.addView(homeStatus);
+
+        TextView playBtn = homeButton("PLAY SEKIRO", 0xffb83227, 0xfff8f4ec, () -> launchFromHome());
+        playBtn.setTextSize(16);
+        playBtn.setPadding(dp(34), dp(14), dp(34), dp(14));
+        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(-2, -2);
+        left.addView(playBtn, playLp);
+
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.CENTER_VERTICAL);
+        right.setPadding(dp(32), 0, 0, 0);
+
+        right.addView(homeRow(
+            homeButton("Graphics", 0xff1c1d24, 0xffe8dfc9, () -> new SettingsDialog(this, new File(BASE, "bbport.ini"), this::restartGame).show()),
+            homeButton("GPU Driver", 0xff1c1d24, 0xffe8dfc9, () -> showDrivers())
+        ));
+        right.addView(homeRow(
+            homeButton("Game / PKG", 0xff1c1d24, 0xffe8dfc9, () -> askGameFolder(true)),
+            homeButton("Native CPU", 0xff1c1d24, 0xffe8dfc9, () -> nativeCpu.show())
+        ));
+        right.addView(homeRow(
+            homeButton("Frame Gen", 0xff1c1d24, 0xffe8dfc9, () -> {
+                SettingsDialog ini = new SettingsDialog(this, new File(BASE, "bbport.ini"), this::restartGame);
+                new FrameGenDialog(this, ini, this::restartGame).show();
+            }),
+            homeButton("Controls", 0xff1c1d24, 0xffe8dfc9, () -> new ButtonRemapDialog(this, pad).show())
+        ));
+        right.addView(homeRow(
+            homeButton("Mods", 0xff1c1d24, 0xffe8dfc9, () -> mods.show()),
+            homeButton("Full Menu", 0xff1c1d24, 0xffd4af6a, () -> openDrawer())
+        ));
+
+        root.addView(left, new LinearLayout.LayoutParams(0, -1, 1.15f));
+        root.addView(right, new LinearLayout.LayoutParams(0, -1, 1.0f));
+        homeScreen.addView(root, frame(-1, -1, Gravity.FILL));
+        refreshHome();
+    }
+
+    private LinearLayout homeRow(View a, View b) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams lpA = new LinearLayout.LayoutParams(0, -2, 1f);
+        lpA.setMargins(0, dp(5), dp(6), dp(5));
+        LinearLayout.LayoutParams lpB = new LinearLayout.LayoutParams(0, -2, 1f);
+        lpB.setMargins(dp(6), dp(5), 0, dp(5));
+        row.addView(a, lpA);
+        row.addView(b, lpB);
+        return row;
+    }
+
+    private TextView homeButton(String label, int bgColor, int fgColor, Runnable action) {
+        TextView btn = text(label, 14, fgColor);
+        btn.setTypeface(Typeface.DEFAULT_BOLD);
+        btn.setGravity(Gravity.CENTER);
+        btn.setPadding(dp(16), dp(13), dp(16), dp(13));
+        android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+        gd.setColor(bgColor);
+        gd.setCornerRadius(dp(10));
+        gd.setStroke(dp(1), bgColor == 0xffb83227 ? 0xffd4af6a : 0xff2f313d);
+        btn.setBackground(gd);
+        btn.setFocusable(true);
+        btn.setClickable(true);
+        btn.setOnClickListener(v -> action.run());
+        return btn;
+    }
+
+    private void refreshHome() {
+        if (homeStatus == null) return;
+        String g = hasGame() ? ("Game ready: " + new File(gameDir).getName()) : "No game folder selected (tap Game / PKG)";
+        homeStatus.setText(g + "  |  Tap PLAY to launch or build Native ARM64");
+    }
+
+    private void launchFromHome() {
+        if (!hasGame()) { askGameFolder(false); return; }
+        if (homeScreen != null) homeScreen.setVisibility(View.GONE);
+        status.setText("Starting Sekiro…");
+        status.setVisibility(View.VISIBLE);
+        if (displayReady) { if (pendingHolder != null) attach(pendingHolder); }
+        else if (pendingHolder != null && !startingDisplay) {
+            startingDisplay = true;
+            SurfaceHolder h = pendingHolder;
+            worker.execute(() -> startDisplay(h));
+        }
+    }
+
+    private void _unused_anchor_end() {
+    }
+
     private void restartGame() {
-        closeDrawer(); status.setText("Restarting Bloodborne…"); status.setVisibility(View.VISIBLE);
+        closeDrawer(); if (homeScreen != null) homeScreen.setVisibility(View.GONE); status.setText("Restarting Sekiro…"); status.setVisibility(View.VISIBLE);
         worker.execute(() -> { stopGame(); startGame(); });
     }
 
@@ -1186,7 +1315,7 @@ public final class MainActivity extends Activity {
         gameDir=dir.getPath();
         neededShown.remove(gameDir); // chosen on purpose: the "Native code needed" dialog may show again for it
         getSharedPreferences("bloodborne",MODE_PRIVATE).edit().putString("game_dir",gameDir).apply();
-        status.setText("Starting Bloodborne…"); status.setVisibility(View.VISIBLE);
+        status.setText("Starting Sekiro…"); status.setVisibility(View.VISIBLE);
         if (changed && game!=null) restartGame();
         else if (displayReady && game==null) worker.execute(() -> startGame()); // the message for missing native code was up: check again with this folder
         else startPending();
@@ -1445,7 +1574,7 @@ public final class MainActivity extends Activity {
         gameDir=dir.getPath();
         neededShown.remove(gameDir);
         getSharedPreferences("bloodborne",MODE_PRIVATE).edit().putString("game_dir",gameDir).apply();
-        status.setText("Starting Bloodborne…"); status.setVisibility(View.VISIBLE);
+        status.setText("Starting Sekiro…"); status.setVisibility(View.VISIBLE);
         if (displayReady) restartGame(); else startPending(); // the display runs already when the game was stopped for the install
     }
     /** A storage folder of the picker (tree document "primary:Path" or "XXXX-XXXX:Path") as a path. */
@@ -1880,7 +2009,7 @@ public final class MainActivity extends Activity {
     private void toast(String message) { android.widget.Toast.makeText(this,message,android.widget.Toast.LENGTH_LONG).show(); }
     private void askRestart(String driver) {
         if (!displayReady) return; // the game has not started: it starts with this driver
-        new AlertDialog.Builder(this).setTitle("Restart Bloodborne?")
+        new AlertDialog.Builder(this).setTitle("Restart Sekiro?")
             .setMessage("The game uses "+driver+" after a restart. Any unsaved progress will be lost.")
             .setNegativeButton("Later",null).setPositiveButton("Restart",(d,w) -> restartGame())
             .setOnDismissListener(d -> immersive()).show();
