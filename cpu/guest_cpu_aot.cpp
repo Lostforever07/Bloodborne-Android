@@ -324,6 +324,31 @@ inline void HostCall(GuestState* s, void* fn, Thread* t) {
     if (E.stats) ++t->host_calls;
     const uint64_t sp = s->gregs[RSP];
     const uint64_t ret = *reinterpret_cast<const uint64_t*>(sp);
+    thread_local uintptr_t host_sp_base = 0;
+    const uintptr_t cur_sp = reinterpret_cast<uintptr_t>(&sp);
+    if (!host_sp_base) host_sp_base = cur_sp;
+    if (host_sp_base > cur_sp && host_sp_base - cur_sp > (5ull << 20)) {
+        Dl_info di{};
+        dladdr(fn, &di);
+        std::fprintf(stderr, "STOP: host stack depth %llu KiB in HostCall(%s) guest_ret=+%#llx guest_rip=+%#llx\n",
+                     (unsigned long long)((host_sp_base - cur_sp) >> 10),
+                     di.dli_sname ? di.dli_sname : "?",
+                     (unsigned long long)(ret - E.base),
+                     (unsigned long long)(s->rip - E.base));
+        const uint64_t* gsp = reinterpret_cast<const uint64_t*>(sp);
+        std::fprintf(stderr, "Guest stack:");
+        int found = 0;
+        for (int i = 0; i < 128 && found < 16; ++i) {
+            const uint64_t v = gsp[i];
+            if (v >= E.base && v < E.base + E.size) {
+                std::fprintf(stderr, " +%#llx", (unsigned long long)(v - E.base));
+                ++found;
+            }
+        }
+        std::fprintf(stderr, "\n");
+        std::fflush(nullptr);
+        _exit(22);
+    }
     Trace(t, EvHost, reinterpret_cast<uint64_t>(fn), sp, ret);
     const uint64_t saved = GuestRspAtHostCall();
     NoteGuestRsp(sp);
