@@ -13,6 +13,7 @@
 #define _GNU_SOURCE
 #endif
 #include "guest_state.h"
+#include "sekiro_x86_interp.h"
 #include "guest_cpu_atomics.h"
 #include "guest_cpu_native.h"
 #include "guest_cpu.h"
@@ -777,6 +778,53 @@ bool IsUnitEntry(uint64_t offset) {
             dest_unit(s);
             return;
         }
+    }
+    // Generic x86-64 fallback interpreter for unresolved jump-table targets and cold blocks.
+    if (target - E.base < E.text_end) {
+        s->rip = target;
+        const bool handled = sekiro_interp::RunFallback(
+            s, E.base, E.text_end,
+            [](GuestState* gs, uint64_t dest) -> bool {
+                const uint64_t off = dest - E.base;
+                if (off < E.size) {
+                    if (UnitFn fn = Lookup(off)) {
+                        gs->rip = dest;
+                        fn(gs);
+                        return true;
+                    }
+                    if (UnitFn fn = GranCacheLookup(off)) {
+                        gs->rip = dest;
+                        gs->_pad1 = 1;
+                        fn(gs);
+                        return true;
+                    }
+                    if (GranularEntry(gs, dest, Current())) return true;
+                    return false;
+                }
+                Slow(gs, dest, true);
+                return true;
+            },
+            [](GuestState* gs, uint64_t callee) -> bool {
+                const uint64_t off = callee - E.base;
+                if (off < E.size) {
+                    if (UnitFn fn = Lookup(off)) {
+                        gs->rip = callee;
+                        fn(gs);
+                        return true;
+                    }
+                    if (UnitFn fn = GranCacheLookup(off)) {
+                        gs->rip = callee;
+                        gs->_pad1 = 1;
+                        fn(gs);
+                        return true;
+                    }
+                    if (GranularEntry(gs, callee, Current())) return true;
+                    return false;
+                }
+                Slow(gs, callee, false);
+                return true;
+            });
+        if (handled) return;
     }
     if (tail && target - E.base < E.text_end && !IsUnitEntry(target - E.base)) {
         // A jump (not a call) into the middle of a unit, which no unit starts: the case of a switch the tool did not resolve whose target lies
