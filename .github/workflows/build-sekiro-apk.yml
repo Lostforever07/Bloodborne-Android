@@ -131,7 +131,7 @@ jobs:
           )
           t2 = t2.replace(
               'export BB_VRAM_COPY_QUEUE=1 BB_VRAM_COPY_CAP_MB="$fifo_cap"; dbg_fifo="on (cap $fifo_cap MB)"',
-              'fifo_cap=512; export BB_VRAM_COPY_QUEUE=1 BB_VRAM_COPY_CAP_MB="$fifo_cap"; dbg_fifo="on (cap $fifo_cap MB)"',
+              'fifo_cap=256; export BB_VRAM_COPY_QUEUE=1 BB_VRAM_COPY_CAP_MB="$fifo_cap"; dbg_fifo="on (cap $fifo_cap MB)"',
               1,
           )
           assert 'fifo_cap=512; export BB_VRAM_COPY_QUEUE=1' in t2, "fifo_cap=1024 override did not match"
@@ -139,13 +139,13 @@ jobs:
           assert needle in t2, "BB_GC_BUDGET_MB anchor not found"
           t2 = t2.replace(
               needle,
-              'export BB_STAGING_KEEP_MB="${BB_STAGING_KEEP_MB:-64}"\n'
-              'export BB_GC_BUDGET_MB="${BB_GC_BUDGET_MB:-1536}"\n' + needle,
+              'export BB_STAGING_KEEP_MB="${BB_STAGING_KEEP_MB:-32}"\n'
+              'export BB_GC_BUDGET_MB="${BB_GC_BUDGET_MB:-768}"\n' + needle,
               1,
           )
           t2 = t2.replace(
               'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-20}',
-              'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-3}\nexport BB_HOT_PAGES=${BB_HOT_PAGES:-1}\nexport BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-64}\nexport BB_TEXTURE_QUALITY=quarter'
+              'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-2}\nexport BB_UMA_DEMOTE_IDLE_S=${BB_UMA_DEMOTE_IDLE_S:-5}\nexport BB_HOT_PAGES=${BB_HOT_PAGES:-1}\nexport BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-32}\nexport BB_TEXTURE_QUALITY=quarter'
           )
           assert 'BB_TEXTURE_QUALITY=quarter' in t2, "quarter texture patch did not match"
           assert 'BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-64}' in t2, "BB_HOT_PAGES_MB=64 patch did not match"

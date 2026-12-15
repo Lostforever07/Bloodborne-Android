@@ -4,7 +4,9 @@
 // branch target, call target, or top-level ret. Zero external dependencies.
 
 #include "guest_state.h"
+#include <atomic>
 #include <cmath>
+#include <time.h>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -419,6 +421,96 @@ static inline bool CmpFloat(float a, float b, uint8_t pred) {
 }
 
 
+
+struct ProfSlot {
+    std::atomic<uint64_t> addr{0};
+    std::atomic<uint64_t> calls{0};
+    std::atomic<uint64_t> steps{0};
+    std::atomic<uint64_t> ns{0};
+};
+
+struct ProfTable {
+    static constexpr size_t kSlots = 64;
+    ProfSlot slots[kSlots];
+    std::atomic<uint64_t> last_dump_ns{0};
+
+    static inline uint64_t NowNs() {
+        struct timespec ts{};
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        return static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL + static_cast<uint64_t>(ts.tv_nsec);
+    }
+
+    void Record(uint64_t off, uint64_t step_cnt, uint64_t elapsed_ns) {
+        if (off == 0) off = 1;
+        size_t idx = (off * 11400714819323198485ULL) >> 58;
+        for (size_t i = 0; i < kSlots; ++i) {
+            ProfSlot& sl = slots[(idx + i) & (kSlots - 1)];
+            uint64_t cur = sl.addr.load(std::memory_order_relaxed);
+            if (cur == off || (cur == 0 && sl.addr.compare_exchange_strong(cur, off, std::memory_order_relaxed))) {
+                sl.calls.fetch_add(1, std::memory_order_relaxed);
+                sl.steps.fetch_add(step_cnt, std::memory_order_relaxed);
+                sl.ns.fetch_add(elapsed_ns, std::memory_order_relaxed);
+                break;
+            }
+        }
+        uint64_t now = NowNs();
+        uint64_t prev = last_dump_ns.load(std::memory_order_relaxed);
+        if (prev == 0) {
+            last_dump_ns.compare_exchange_strong(prev, now, std::memory_order_relaxed);
+            return;
+        }
+        if (now - prev >= 5000000000ULL &&
+            last_dump_ns.compare_exchange_strong(prev, now, std::memory_order_relaxed)) {
+            struct Row { uint64_t off, calls, steps, ns; };
+            Row rows[kSlots];
+            size_t n = 0;
+            uint64_t total_ns = 0;
+            for (size_t i = 0; i < kSlots; ++i) {
+                uint64_t a = slots[i].addr.load(std::memory_order_relaxed);
+                if (!a) continue;
+                uint64_t c = slots[i].calls.exchange(0, std::memory_order_relaxed);
+                uint64_t st = slots[i].steps.exchange(0, std::memory_order_relaxed);
+                uint64_t t = slots[i].ns.exchange(0, std::memory_order_relaxed);
+                if (c) {
+                    rows[n++] = {a, c, st, t};
+                    total_ns += t;
+                }
+            }
+            if (n > 0) {
+                for (size_t i = 0; i < n; ++i) {
+                    for (size_t j = i + 1; j < n; ++j) {
+                        if (rows[j].ns > rows[i].ns) { Row tmp = rows[i]; rows[i] = rows[j]; rows[j] = tmp; }
+                    }
+                }
+                std::printf("SekiroInterp 5s: total=%.1fms", static_cast<double>(total_ns) / 1e6);
+                size_t lim = n < 6 ? n : 6;
+                for (size_t i = 0; i < lim; ++i) {
+                    std::printf(" | +0x%llx:%llu(%.1fms,%lluM)",
+                                static_cast<unsigned long long>(rows[i].off),
+                                static_cast<unsigned long long>(rows[i].calls),
+                                static_cast<double>(rows[i].ns) / 1e6,
+                                static_cast<unsigned long long>(rows[i].steps / 1000000ULL));
+                }
+                std::printf("\n");
+                std::fflush(stdout);
+            }
+        }
+    }
+};
+
+inline ProfTable g_prof;
+
+struct ProfScope {
+    uint64_t entry_off;
+    uint64_t start_ns;
+    const uint64_t& step_ref;
+    ProfScope(uint64_t off, const uint64_t& st)
+        : entry_off(off), start_ns(ProfTable::NowNs()), step_ref(st) {}
+    ~ProfScope() {
+        g_prof.Record(entry_off, step_ref, ProfTable::NowNs() - start_ns);
+    }
+};
+
 template <typename TryTailFn, typename CallCompiledFn>
 bool RunFallback(GuestState* s, uint64_t base, uint64_t size,
                  TryTailFn try_tail, CallCompiledFn call_compiled) {
@@ -427,6 +519,8 @@ bool RunFallback(GuestState* s, uint64_t base, uint64_t size,
 
     uint64_t rip = s->rip;
     int call_depth = 0;
+    uint64_t step_count = 0;
+    ProfScope prof_scope(rip - base, step_count);
     constexpr uint64_t kMaxSteps = 200000000ULL;
 
     auto handoff_jump = [&](uint64_t dest) -> int {
@@ -445,6 +539,7 @@ bool RunFallback(GuestState* s, uint64_t base, uint64_t size,
     };
 
     for (uint64_t step = 0; step < kMaxSteps; ++step) {
+        step_count = step + 1;
         if (rip < base || rip >= base + size) {
             std::fprintf(stderr, "SekiroInterp: RIP out of image bounds 0x%llx\n",
                          static_cast<unsigned long long>(rip));

@@ -5113,7 +5113,7 @@ bool BufferCache::SynchronizeMemoryFromImage(const Buffer* arena, u64 arena_offs
             runtime.FillBuffer(arena, arena_offset, size, ZmaskUncompressed);
             return true;
         } else {
-            LOG_WARNING(Render_Vulkan, "Unhandled metadata type {}", magic_enum::enum_name(*type));
+            static bool logged_meta = false; if (!logged_meta) { logged_meta = true; LOG_WARNING(Render_Vulkan, "Unhandled metadata type {}", magic_enum::enum_name(*type)); }
         }
     }
     // bbport: most texel buffers alias no image; remember misses until images change.
