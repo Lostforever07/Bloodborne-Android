@@ -590,6 +590,51 @@ bool IsUnitEntry(uint64_t offset) {
     }
     // An instruction boundary inside a function with granular entries (a computed jump the lifter could not resolve, a jump into the middle of a function).
     if (GranularEntry(s, target, t)) return;
+    // Sekiro CUSA13801 v1.06 Havok varint decoder switch cases (0x2568200..0x25682e5).
+    if (tail && target >= E.base) {
+        const uint64_t off = target - E.base;
+        if (off == 0x256824eull || off == 0x256825full || off == 0x2568270ull || off == 0x2568281ull ||
+            off == 0x2568298ull || off == 0x25682a9ull || off == 0x25682c4ull || off == 0x25682caull) {
+            const uint64_t rcx = s->gregs[RCX];
+            const uint64_t r8 = s->gregs[R8];
+            uint64_t val = 0, len_bytes = 0;
+            if (off == 0x256824eull) { val = (r8 >> 48) & 0x3fffull; len_bytes = 2; }
+            else if (off == 0x256825full) { val = (r8 >> 40) & 0x1fffffull; len_bytes = 3; }
+            else if (off == 0x2568270ull) { val = (r8 >> 32) & 0x7ffffffull; len_bytes = 4; }
+            else if (off == 0x2568281ull) { val = r8 & 0x07ffffffffffffffull; len_bytes = 8; }
+            else if (off == 0x2568298ull) { val = (r8 >> 24) & 0x7ffffffffull; len_bytes = 5; }
+            else if (off == 0x25682a9ull) {
+                const uint8_t lo = static_cast<uint8_t>(s->gregs[RAX] & 7u);
+                if (lo == 1) {
+                    uint64_t raw = 0;
+                    std::memcpy(&raw, reinterpret_cast<const void*>(rcx + 1), 8);
+                    val = __builtin_bswap64(raw);
+                    len_bytes = 9;
+                } else if (lo == 0) {
+                    val = (r8 >> 16) & 0xffffffffffull;
+                    len_bytes = 6;
+                }
+            } else if (off == 0x25682caull) {
+                uint64_t raw = 0;
+                std::memcpy(&raw, reinterpret_cast<const void*>(rcx + 1), 8);
+                val = __builtin_bswap64(raw);
+                len_bytes = 9;
+            }
+            const uint64_t next_rcx = rcx + len_bytes;
+            s->gregs[RAX] = val;
+            s->gregs[RSI] = len_bytes;
+            s->gregs[RCX] = next_rcx;
+            if (s->gregs[R9] >= next_rcx)
+                *reinterpret_cast<uint64_t*>(s->gregs[RDI]) = next_rcx;
+            else
+                *reinterpret_cast<uint8_t*>(s->gregs[RDI] + 0x18) = 0;
+            const uint64_t sp = s->gregs[RSP];
+            const uint64_t ret = *reinterpret_cast<const uint64_t*>(sp);
+            s->gregs[RSP] = sp + 8;
+            s->rip = ret;
+            return;
+        }
+    }
     // Small unresolved switch-case tail-call / ret trampolines (e.g. mov esi, imm; mov edx, imm; jmp unit).
     if (tail && target >= E.base && target - E.base < E.text_end && !IsUnitEntry(target - E.base)) {
         struct RegWrite { unsigned reg; uint64_t val; };
