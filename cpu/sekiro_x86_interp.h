@@ -427,7 +427,7 @@ bool RunFallback(GuestState* s, uint64_t base, uint64_t size,
 
     uint64_t rip = s->rip;
     int call_depth = 0;
-    constexpr uint64_t kMaxSteps = 500000;
+    constexpr uint64_t kMaxSteps = 200000000ULL;
 
     auto handoff_jump = [&](uint64_t dest) -> int {
         // Returns: 1 = finished top-level, 2 = returned into interpreted caller, 0 = not compiled (keep stepping)
