@@ -556,7 +556,7 @@ final class PkgInstaller {
         result.titleId = title;
         result.category = "gd".equals(category) || "gp".equals(category) ? category : null;
         result.appVer = Sfo.text(sfo, "APP_VER");
-        if (!ModLoader.SERIALS.contains(title)) throw new Failure("This PKG is for " + title + ", which isn't a Bloodborne release bbport supports");
+        if (!ModLoader.SERIALS.contains(title)) throw new Failure("This PKG is for " + title + ", which isn't a Sekiro release this port supports");
         if (!"gd".equals(category) && !"gp".equals(category))
             throw new Failure("This PKG is " + (category == null ? "unknown" : category) + " content; only the game (gd) and its update (gp) can be installed");
         return new String[]{title, category};
