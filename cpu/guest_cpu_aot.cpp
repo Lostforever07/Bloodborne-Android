@@ -565,6 +565,85 @@ bool IsUnitEntry(uint64_t offset) {
     }
     // An instruction boundary inside a function with granular entries (a computed jump the lifter could not resolve, a jump into the middle of a function).
     if (GranularEntry(s, target, t)) return;
+    // Small unresolved switch-case tail-call / ret trampolines (e.g. mov esi, imm; mov edx, imm; jmp unit).
+    if (tail && target >= E.base && target - E.base < E.text_end && !IsUnitEntry(target - E.base)) {
+        struct RegWrite { int reg; uint64_t val; };
+        RegWrite writes[12];
+        int nwrites = 0;
+        uint64_t pc = target;
+        UnitFn dest_unit = nullptr;
+        uint64_t dest_rip = 0;
+        bool is_ret = false;
+        bool ok = false;
+        for (int step = 0; step < 12; ++step) {
+            if (pc < E.base || pc - E.base >= E.text_end) break;
+            const unsigned char* c = reinterpret_cast<const unsigned char*>(pc);
+            if (c[0] == 0x90) { pc += 1; continue; }
+            if (c[0] == 0x66 && c[1] == 0x90) { pc += 2; continue; }
+            if (c[0] == 0xc3) { is_ret = true; ok = true; break; }
+            if (c[0] == 0xe9) {
+                int32_t rel = 0;
+                std::memcpy(&rel, c + 1, 4);
+                const uint64_t next = pc + 5 + int64_t(rel);
+                if (next >= E.base && next - E.base < E.size) {
+                    if (UnitFn u = Lookup(next - E.base)) { dest_unit = u; dest_rip = next; ok = true; break; }
+                    pc = next;
+                    continue;
+                }
+                break;
+            }
+            if (c[0] == 0xeb) {
+                const uint64_t next = pc + 2 + int64_t(static_cast<int8_t>(c[1]));
+                if (next >= E.base && next - E.base < E.size) {
+                    if (UnitFn u = Lookup(next - E.base)) { dest_unit = u; dest_rip = next; ok = true; break; }
+                    pc = next;
+                    continue;
+                }
+                break;
+            }
+            if (c[0] == 0xb8 || c[0] == 0xb9 || c[0] == 0xba || c[0] == 0xbe || c[0] == 0xbf) {
+                uint32_t imm = 0;
+                std::memcpy(&imm, c + 1, 4);
+                int reg = c[0] == 0xb8 ? RAX : c[0] == 0xb9 ? RCX : c[0] == 0xba ? RDX : c[0] == 0xbe ? RSI : RDI;
+                writes[nwrites++] = {reg, imm};
+                pc += 5;
+                continue;
+            }
+            if ((c[0] == 0x31 || c[0] == 0x33) &&
+                (c[1] == 0xc0 || c[1] == 0xc9 || c[1] == 0xd2 || c[1] == 0xf6 || c[1] == 0xff)) {
+                int reg = c[1] == 0xc0 ? RAX : c[1] == 0xc9 ? RCX : c[1] == 0xd2 ? RDX : c[1] == 0xf6 ? RSI : RDI;
+                writes[nwrites++] = {reg, 0};
+                pc += 2;
+                continue;
+            }
+            if (c[0] == 0x41 && (c[1] == 0xb8 || c[1] == 0xb9)) {
+                uint32_t imm = 0;
+                std::memcpy(&imm, c + 2, 4);
+                writes[nwrites++] = {c[1] == 0xb8 ? R8 : R9, imm};
+                pc += 6;
+                continue;
+            }
+            if (c[0] == 0x45 && (c[1] == 0x31 || c[1] == 0x33) && (c[2] == 0xc0 || c[2] == 0xc9)) {
+                writes[nwrites++] = {c[2] == 0xc0 ? R8 : R9, 0};
+                pc += 3;
+                continue;
+            }
+            break;
+        }
+        if (ok) {
+            for (int i = 0; i < nwrites; ++i) s->gregs[writes[i].reg] = writes[i].val;
+            if (is_ret) {
+                const uint64_t sp = s->gregs[RSP];
+                const uint64_t ret = *reinterpret_cast<const uint64_t*>(sp);
+                s->gregs[RSP] = sp + 8;
+                s->rip = ret;
+                return;
+            }
+            s->rip = dest_rip;
+            dest_unit(s);
+            return;
+        }
+    }
     if (tail && target - E.base < E.text_end && !IsUnitEntry(target - E.base)) {
         // A jump (not a call) into the middle of a unit, which no unit starts: the case of a switch the tool did not resolve whose target lies
         // inside another case body.
