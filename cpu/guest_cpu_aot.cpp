@@ -798,8 +798,62 @@ BBR_EXPORT void bbr_dispatch_tail(GuestState* s) {
     Slow(s, target, true);
 }
 // A dirty unit's entry check (bbr_dirty[i] set): the patch variant of the function when the library has one, else the game stops.
+static bool SekiroLibcDirtyFallback(GuestState* s, uint64_t vaddr) {
+    // Sekiro CUSA13801 v1.06 libc.prx SSE4.2 string/mem functions marked dirty by bb-recomp (VPCMPISTRX/VPCMPESTRX).
+    switch (vaddr) {
+        case 0x4118a80ull:  // memchr
+            s->gregs[RAX] = reinterpret_cast<uintptr_t>(std::memchr(
+                reinterpret_cast<const void*>(s->gregs[RDI]),
+                static_cast<int>(s->gregs[RSI]),
+                static_cast<size_t>(s->gregs[RDX])));
+            break;
+        case 0x41195c0ull:  // strchr
+            s->gregs[RAX] = reinterpret_cast<uintptr_t>(std::strchr(
+                reinterpret_cast<const char*>(s->gregs[RDI]),
+                static_cast<int>(s->gregs[RSI])));
+            break;
+        case 0x4119640ull:  // strlen
+            s->gregs[RAX] = static_cast<uint64_t>(std::strlen(
+                reinterpret_cast<const char*>(s->gregs[RDI])));
+            break;
+        case 0x41196a0ull:  // strncmp
+            s->gregs[RAX] = static_cast<uint64_t>(static_cast<int64_t>(std::strncmp(
+                reinterpret_cast<const char*>(s->gregs[RDI]),
+                reinterpret_cast<const char*>(s->gregs[RSI]),
+                static_cast<size_t>(s->gregs[RDX]))));
+            break;
+        case 0x4119770ull:  // strncpy
+            s->gregs[RAX] = reinterpret_cast<uintptr_t>(std::strncpy(
+                reinterpret_cast<char*>(s->gregs[RDI]),
+                reinterpret_cast<const char*>(s->gregs[RSI]),
+                static_cast<size_t>(s->gregs[RDX])));
+            break;
+        case 0x4119940ull: {  // strnlen_s
+            const char* str = reinterpret_cast<const char*>(s->gregs[RDI]);
+            const size_t maxn = static_cast<size_t>(s->gregs[RSI]);
+            size_t n = 0;
+            if (str) { while (n < maxn && str[n] != '\0') ++n; }
+            s->gregs[RAX] = static_cast<uint64_t>(n);
+            break;
+        }
+        case 0x41199c0ull:  // strrchr
+            s->gregs[RAX] = reinterpret_cast<uintptr_t>(std::strrchr(
+                reinterpret_cast<const char*>(s->gregs[RDI]),
+                static_cast<int>(s->gregs[RSI])));
+            break;
+        default:
+            return false;
+    }
+    const uint64_t sp = s->gregs[RSP];
+    const uint64_t ret = *reinterpret_cast<const uint64_t*>(sp);
+    s->gregs[RSP] = sp + 8;
+    s->rip = ret;
+    return true;
+}
+
 BBR_EXPORT void bbr_dirty_entry(GuestState* s, uint64_t vaddr) {
     if (UnitFn variant = VariantRedirect(vaddr)) { variant(s); return; }  // a patch variant of this unit is active (guest_cpu_aot_hooks.inc)
+    if (SekiroLibcDirtyFallback(s, vaddr)) return;
     s->rip = E.base + vaddr;
     NoteMiss(s, E.base + vaddr, Current(), MissKind::Patched);
 }
