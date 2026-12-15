@@ -303,7 +303,25 @@ static ABI int32_t posix_key_create(uint32_t *k,KeyDestructor d) { int32_t r=key
 static ABI int32_t posix_key_delete(uint32_t k) { int32_t r=key_delete(k); return r ? r&0xffff : 0; }
 static ABI int32_t posix_key_set(uint32_t k,void *v) { int32_t r=key_set(k,v); return r ? r&0xffff : 0; }
 
+static ABI int32_t kernel_noop_ok(void *p) { (void)p; return 0; }
+static ABI void *kernel_ret_null(void) { return NULL; }
+static ABI int32_t kernel_ret_zero(void) { return 0; }
+static ABI int32_t kernel_is_neo_mode(void) { return 1; }
+static ABI int32_t kernel_compiled_sdk(uint32_t *ver) { if (ver) *ver = 0x05508001u; return 0; }
+static ABI int32_t kernel_getargc(void) { return 1; }
+static ABI char **kernel_getargv(void) { static char arg0[] = "eboot.bin"; static char *argv[] = {arg0, NULL}; return argv; }
+
 static const RuntimeExport exports[]={
+    {"_sceKernelSetThreadDtors",kernel_noop_ok}, {"_sceKernelSetThreadAtexitCount",kernel_noop_ok},
+    {"_sceKernelSetThreadAtexitReport",kernel_noop_ok}, {"_sceKernelRtldSetApplicationHeapAPI",kernel_noop_ok},
+    {"sceKernelGetSanitizerMallocReplaceExternal",kernel_ret_null},
+    {"sceKernelGetSanitizerNewReplaceExternal",kernel_ret_null},
+    {"sceKernelIsAddressSanitizerEnabled",kernel_ret_zero},
+    {"sceKernelIsNeoMode",kernel_is_neo_mode},
+    {"sceKernelGetCpumode",kernel_ret_zero}, {"sceKernelGetCpumodeGame",kernel_ret_zero},
+    {"sceKernelGetCompiledSdkVersion",kernel_compiled_sdk},
+    {"getargc",kernel_getargc}, {"getargv",kernel_getargv},
+
     {"sceKernelClockGettime",kernel_clock_gettime}, {"clock_gettime",posix_clock_gettime},
     {"clock_getres",posix_clock_getres},
     {"sceKernelGetProcessTime",process_time}, {"sceKernelGetProcessTimeCounter",process_time_counter},

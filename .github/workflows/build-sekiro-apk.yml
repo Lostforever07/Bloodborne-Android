@@ -344,6 +344,7 @@ jobs:
         with:
           path: |
             ~/.cache/ccache
+            .local-deps/android/m2
             .local-deps/android/drivers
           key: sekiro-ccache-${{ hashFiles('tools/android/fetch_bundled_drivers.sh') }}-${{ github.run_id }}
           restore-keys: |

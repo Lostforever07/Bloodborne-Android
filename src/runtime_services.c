@@ -508,6 +508,9 @@ static const RuntimeExport exports[]={
     {"sceMouseInit",ok_void}, {"sceMouseOpen",mouse_open}, {"sceMouseRead",mouse_read}, {"sceMouseClose",mouse_close},
     {"sceAudioInOpen",audio_in_open},
     {"sceDiscMapIsRequestOnHDD",discmap_on_hdd}, {"sceDiscMap_8A828CAEE7EDD5E9",discmap_8a82},
+        {"scePlayGoPrefetch",ok_void}, {"scePlayGoGetProgress",ok_void},
+    {"sceAppContentAddcontMount",ok_void}, {"sceAppContentAddcontUnmount",ok_void},
+    {"sceCoredumpWriteUserData",ok_void},
     {"sceVoiceInit",ok_void}, {"sceVoiceEnd",ok_void},
 };
 uintptr_t runtime_services_resolve(const char *name) {
