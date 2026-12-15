@@ -114,7 +114,7 @@ final class DriverDownloadDialog {
             try { fresh=catalog.refresh(saved); }
             catch (Exception e) {
                 failure=DriverCatalog.message(e);
-                android.util.Log.w("Bloodborne","driver list: "+e);
+                android.util.Log.w("Sekiro","driver list: "+e);
             }
             DriverCatalog.Result result=fresh; String problem=failure;
             main.post(() -> {
@@ -235,7 +235,7 @@ final class DriverDownloadDialog {
             } catch (Exception ex) {
                 failure=DriverCatalog.message(ex);
                 if (failure.equals("Offline")) failure="Offline — the download could not be completed.";
-                android.util.Log.e("Bloodborne","driver download: "+ex);
+                android.util.Log.e("Sekiro","driver download: "+ex);
             } finally { zip.delete(); }
             DriverManager.Driver result=installed; String problem=failure; boolean stopped=cancelled;
             main.post(() -> {

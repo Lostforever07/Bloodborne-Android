@@ -56,7 +56,7 @@ final class AutoDriver {
             return new Result(have.id,"GPU driver auto: "+spec.label+" ("+gpu.label()+"), folder "+have.id,null);
         } catch (IOException | RuntimeException ex) {
             String problem=ex.getMessage()!=null ? ex.getMessage() : ex.toString();
-            android.util.Log.e("Bloodborne","bundled driver "+spec.zip+": "+ex);
+            android.util.Log.e("Sekiro","bundled driver "+spec.zip+": "+ex);
             return new Result(null,"GPU driver auto: ERROR installing the bundled "+spec.label+" ("+problem+"): using the phone's own driver",
                 "The bundled GPU driver could not be installed ("+problem+"). Using the phone's own driver.");
         }

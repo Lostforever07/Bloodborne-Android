@@ -243,7 +243,7 @@ final class FrameGenDialog {
         try {
             SafeWrite.write(state,"multiplier="+multiplier+"\nflow="+flow+"\nperformance="+(performance ? 1 : 0)
                 +"\nfp16="+(fp16 ? 1 : 0)+"\nmodel="+model(model)+"\n");
-        } catch (Exception ex) { android.util.Log.e("Bloodborne","lsfg state: "+ex); return false; }
+        } catch (Exception ex) { android.util.Log.e("Sekiro","lsfg state: "+ex); return false; }
         return true;
     }
 }

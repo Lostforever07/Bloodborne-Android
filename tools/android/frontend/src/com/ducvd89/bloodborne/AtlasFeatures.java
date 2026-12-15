@@ -181,7 +181,7 @@ final class AtlasFeatures {
             f.flagIds.addAll(lampFlags); f.flagIds.addAll(fogFlags); f.flagIds.addAll(pickupFlags); f.flagIds.addAll(npcFlags);
         } catch (Throwable e) {
             f.error=String.valueOf(e); f.present=false; f.areas.clear(); f.flagIds.clear();
-            android.util.Log.w("Bloodborne","atlas features: "+e);
+            android.util.Log.w("Sekiro","atlas features: "+e);
         }
         return f;
     }

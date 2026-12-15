@@ -294,14 +294,14 @@ final class AtlasNav {
         try {
             byte[] file=Files.readAllBytes(new File(new File(AtlasPack.dir(base),"maps/nav"),id+".bnv").toPath());
             NavData d=NavData.load(id,file);
-            if (d.gateCount!=gateCount) { android.util.Log.w("Bloodborne","atlas nav "+id+": gate table does not match the graph"); return null; }
+            if (d.gateCount!=gateCount) { android.util.Log.w("Sekiro","atlas nav "+id+": gate table does not match the graph"); return null; }
             synchronized (cache) {
                 cache.put(id,d);
                 while (cache.size()>2) { String eldest=cache.keySet().iterator().next(); cache.remove(eldest); }
             }
             return d;
         } catch (Throwable e) { // includes OutOfMemoryError: no route finding then
-            android.util.Log.w("Bloodborne","atlas nav "+id+": "+e);
+            android.util.Log.w("Sekiro","atlas nav "+id+": "+e);
             synchronized (cache) { cache.clear(); }
             return null;
         }

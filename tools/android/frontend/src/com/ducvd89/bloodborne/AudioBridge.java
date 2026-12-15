@@ -26,7 +26,7 @@ final class AudioBridge {
     void start() {
         if (running) return;
         running=true;
-        Thread thread=new Thread(this::run,"Bloodborne-audio");
+        Thread thread=new Thread(this::run,"Sekiro-audio");
         thread.setPriority(Thread.MAX_PRIORITY); thread.setDaemon(true); thread.start();
     }
     void stop() { running=false; AudioTrack t=track; if (t!=null) t.pause(); }
@@ -71,7 +71,7 @@ final class AudioBridge {
                 }
                 t.stop(); t.release(); track=null;
             }
-        } catch (Exception ex) { android.util.Log.e("Bloodborne","audio: "+ex); }
+        } catch (Exception ex) { android.util.Log.e("Sekiro","audio: "+ex); }
     }
     private static boolean isFifo(File file) {
         try { return OsConstants.S_ISFIFO(Os.stat(file.getPath()).st_mode); } catch (Exception e) { return false; }

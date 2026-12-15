@@ -44,8 +44,8 @@ final class SaveBackup {
     /** Copies the saves to downloads/Bloodborne-saves-STAMP/savedata and returns that backup folder. */
     static File backup(File savedata,File downloads,Date when) throws IOException {
         String stamp=new SimpleDateFormat("yyyyMMdd-HHmmss",Locale.ROOT).format(when);
-        File dest=new File(downloads,"Bloodborne-saves-"+stamp);
-        for (int n=2; dest.exists(); n++) dest=new File(downloads,"Bloodborne-saves-"+stamp+"-"+n);
+        File dest=new File(downloads,"Sekiro-saves-"+stamp);
+        for (int n=2; dest.exists(); n++) dest=new File(downloads,"Sekiro-saves-"+stamp+"-"+n);
         File target=new File(dest,"savedata");
         try { copyTree(savedata,target); }
         catch (IOException | RuntimeException e) { deleteTree(dest); throw e; }

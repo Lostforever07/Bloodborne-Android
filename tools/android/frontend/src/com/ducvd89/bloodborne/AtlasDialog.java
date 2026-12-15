@@ -180,7 +180,7 @@ final class AtlasDialog {
         delete=new Button(activity); delete.setAllCaps(false);
         delete.setOnClickListener(v -> askDelete());
         box.addView(delete,new LinearLayout.LayoutParams(-2,-2));
-        note(box,"Map and art are generated from Bloodborne's own data. Map renderer ported from Hunter's Atlas by MikeTat1988 "
+        note(box,"Map and art are generated from Sekiro's own data. Map renderer ported from Hunter's Atlas by MikeTat1988 "
             +"(github.com/MikeTat1988/HuntersAtlas), GPL-2.0-or-later.",0.6f);
 
         ScrollView scroll=new ScrollView(activity); scroll.addView(box);
@@ -315,7 +315,7 @@ final class AtlasDialog {
 
     private void offerRestart() {
         if (!host.needsRestart() && !(host.gameRunning() && screen.flagsStale())) return;
-        new AlertDialog.Builder(activity).setTitle("Restart Bloodborne?")
+        new AlertDialog.Builder(activity).setTitle("Restart Sekiro?")
             .setMessage("The map reads the game's state: the game starts sharing it after a restart. Any unsaved progress will be lost.")
             .setNegativeButton("Later",null).setPositiveButton("Restart",(d,w) -> host.restart()).show();
     }

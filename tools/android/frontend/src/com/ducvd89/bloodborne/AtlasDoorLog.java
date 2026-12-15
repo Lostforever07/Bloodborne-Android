@@ -75,7 +75,7 @@ final class AtlasDoorLog {
                     try (FileWriter w=new FileWriter(file,false)) { w.write("[log restarted: it passed 1 MB]\n"); }
                 }
                 try (FileWriter w=new FileWriter(file,true)) { for (String l:lines) w.write(l+"\n"); }
-            } catch (IOException e) { android.util.Log.w("Bloodborne","atlas door log: "+e); }
+            } catch (IOException e) { android.util.Log.w("Sekiro","atlas door log: "+e); }
         });
     }
 

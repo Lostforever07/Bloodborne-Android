@@ -101,7 +101,7 @@ final class OnlineDialog {
         LinearLayout box=new LinearLayout(activity); box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(24),dp(4),dp(24),dp(8));
         note(box,"Play with other hunters: bells, summons, messages, bloodstains and ghosts through a community server. "
-            +"Everyone in a session needs the same pool and Bloodborne 1.09. It needs the game restarted to apply.",0.8f);
+            +"Everyone in a session needs the same pool and Sekiro 1.09. It needs the game restarted to apply.",0.8f);
 
         enable=toggle(box,"Play online",settings.enabled());
         enable.setTextSize(16);
@@ -245,7 +245,7 @@ final class OnlineDialog {
         commit();
         host.cheatsChanged();
         if (!host.destroyed() && !activity.isFinishing() && host.needsRestart()) {
-            new AlertDialog.Builder(activity).setTitle("Restart Bloodborne?")
+            new AlertDialog.Builder(activity).setTitle("Restart Sekiro?")
                 .setMessage("The online settings apply when the game starts. Restart now? Any unsaved progress will be lost.")
                 .setNegativeButton("Later",null).setPositiveButton("Restart",(d,w) -> host.restart())
                 .setOnDismissListener(d -> host.closed()).show();
@@ -322,7 +322,7 @@ final class OnlineDialog {
         try {
             ClipboardManager clipboard=(ClipboardManager)activity.getSystemService(Context.CLIPBOARD_SERVICE);
             if (clipboard!=null) clipboard.setPrimaryClip(ClipData.newPlainText("The Hunter's Dream code",userCode));
-        } catch (RuntimeException e) { android.util.Log.w("Bloodborne","clipboard: "+e.getClass().getSimpleName()); }
+        } catch (RuntimeException e) { android.util.Log.w("Sekiro","clipboard: "+e.getClass().getSimpleName()); }
         // The page comes from the server's reply: only a web address is opened, else the sign-in page of the server itself.
         String address=page.startsWith("https://") || page.startsWith("http://") ? page
             : OnlineAddr.thdBase(settings.thdServer())+"/link";

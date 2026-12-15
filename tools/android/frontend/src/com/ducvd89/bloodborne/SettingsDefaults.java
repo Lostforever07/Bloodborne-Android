@@ -77,7 +77,7 @@ final class SettingsDefaults {
             }
             if (removed>0) {
                 write(ini,out);
-                android.util.Log.i("Bloodborne","write-fault fixes back on by default ("+removed+" debug_fault_* settings removed)");
+                android.util.Log.i("Sekiro","write-fault fixes back on by default ("+removed+" debug_fault_* settings removed)");
             }
         }
         List<String> mark=new ArrayList<>(); mark.add("1");
@@ -102,7 +102,7 @@ final class SettingsDefaults {
             }
             if (!upscaler) out.add("upscaler=gsr2");
             write(ini,out);
-            android.util.Log.i("Bloodborne","upscaler set to Snapdragon GSR 2 (0.11.0 default)");
+            android.util.Log.i("Sekiro","upscaler set to Snapdragon GSR 2 (0.11.0 default)");
         }
         List<String> mark=new ArrayList<>(); mark.add("1");
         write(marker,mark);
@@ -129,7 +129,7 @@ final class SettingsDefaults {
             }
             if (changed) {
                 write(ini,out);
-                android.util.Log.i("Bloodborne","online/offline screen shown by default (skip_network_choice set to 0, 1.2.0)");
+                android.util.Log.i("Sekiro","online/offline screen shown by default (skip_network_choice set to 0, 1.2.0)");
             }
         }
         List<String> mark=new ArrayList<>(); mark.add("1");
@@ -182,7 +182,7 @@ final class SettingsDefaults {
         write(new File(base,"cheats.state"),state);
         List<String> mark=new ArrayList<>(); mark.add(String.valueOf(REVISION));
         write(marker,mark);
-        android.util.Log.i("Bloodborne","default settings applied ("+(first ? "first install"
+        android.util.Log.i("Sekiro","default settings applied ("+(first ? "first install"
             : "update from before 0.8.0, "+changed+" settings changed, controller mapping and GPU driver kept")+")");
     }
 }

@@ -139,7 +139,7 @@ final class AtlasPack {
                 StringBuilder hex=new StringBuilder();
                 for (byte b:hash.digest()) hex.append(String.format(Locale.ROOT,"%02x",b&0xff));
                 if (ATLAS_PACK_SHA256.equals("TODO"))
-                    android.util.Log.w("Bloodborne","map pack SHA-256 not checked: ATLAS_PACK_SHA256 is the placeholder (the pack's is "+hex+")");
+                    android.util.Log.w("Sekiro","map pack SHA-256 not checked: ATLAS_PACK_SHA256 is the placeholder (the pack's is "+hex+")");
                 else if (!hex.toString().equalsIgnoreCase(ATLAS_PACK_SHA256))
                     throw new IOException("The download is damaged (its checksum does not match). Try again.");
             } finally { c.disconnect(); }

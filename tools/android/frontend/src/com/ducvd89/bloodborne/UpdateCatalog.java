@@ -65,7 +65,7 @@ final class UpdateCatalog {
             if (release==null || release.optBoolean("draft") || release.optBoolean("prerelease")) continue;
             Matcher tag=TAG.matcher(text(release,"tag_name"));
             if (!tag.matches()) continue;
-            String version=tag.group(1), name="Bloodborne-"+version+".apk";
+            String version=tag.group(1), name="Sekiro-"+version+".apk";
             if (best!=null && compare(version,best.version)<=0) continue;
             JSONArray assets=release.optJSONArray("assets");
             String url="", digest="", shaUrl="";

@@ -81,7 +81,7 @@ final class MakoModel {
             FsUtil.deleteTree(old);
             return true;
         } catch (IOException e) {
-            android.util.Log.w("Bloodborne","MAKO-FG model: "+e.getMessage());
+            android.util.Log.w("Sekiro","MAKO-FG model: "+e.getMessage());
             return false;
         } finally {
             FsUtil.deleteTree(tmp);

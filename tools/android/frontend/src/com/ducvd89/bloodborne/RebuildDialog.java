@@ -287,7 +287,7 @@ final class RebuildDialog {
             + (update ? " There are no kept build files yet, so this is a full rebuild, once: later updates are quick." : ""), 14, WARN, false));
         chargerLine = line("", 14, TEXT, false); box.addView(chargerLine);
         if (host.gameRunning()) box.addView(line("The game is running: it is closed when the build starts.", 13, WARN, false));
-        box.addView(line("You can switch to other apps while it builds, but do not close Bloodborne from the recent apps. If the build stops, it goes on "
+        box.addView(line("You can switch to other apps while it builds, but do not close Sekiro from the recent apps. If the build stops, it goes on "
             + "where it left off.", 13, DIM, false));
         heatBox = check("I understand the phone will get hot", understood, v -> { understood = ((CheckBox) v).isChecked(); updateConfirm(); });
         noChargerBox = check("Build without the charger anyway", noCharger, v -> { noCharger = ((CheckBox) v).isChecked(); updateConfirm(); });

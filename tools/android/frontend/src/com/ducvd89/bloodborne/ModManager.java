@@ -21,7 +21,7 @@ import java.util.function.Consumer;
  *  Only game version 1.09 data mods are supported: a mod that would put anything outside dvdroot_ps4 (eboot.bin,
  *  sce_module/, sce_sys/, param.sfo, executables) is invalid and never applied. */
 final class ModManager {
-    static final String NOT_A_MOD = "Not a Bloodborne mod: no dvdroot_ps4 or game folders inside";
+    static final String NOT_A_MOD = "Not a Sekiro mod: no dvdroot_ps4 or game folders inside";
     /** Entries whose presence anywhere in a mod makes it unsupported (compared case-insensitively). */
     private static final Set<String> SYSTEM_NAMES = new HashSet<>(Arrays.asList("eboot.bin", "param.sfo", "sce_module", "sce_sys"));
     /** Top-level files (outside dvdroot_ps4) that are PS4 executables/modules. */

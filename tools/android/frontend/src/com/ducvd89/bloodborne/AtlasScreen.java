@@ -129,7 +129,7 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
     private boolean screenFailed() { return failureKey!=null && failureKey.equals(pairKey()); }
     private void failScreen(String reason) {
         failureKey=pairKey(); failureReason=reason;
-        android.util.Log.w("Bloodborne","atlas second screen: "+reason);
+        android.util.Log.w("Sekiro","atlas second screen: "+reason);
         main.post(this::displaysChanged);
     }
     private void clearFailure() { failureKey=null; failureReason=null; }
@@ -340,7 +340,7 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
             try { p.show(); }
             catch (RuntimeException e) { // WindowManager.InvalidDisplayException, BadTokenException
                 why="a presentation was refused ("+e.getMessage()+")";
-                android.util.Log.w("Bloodborne","atlas presentation: "+e+" (display "+d.getName()+" flags 0x"+Integer.toHexString(d.getFlags())+")");
+                android.util.Log.w("Sekiro","atlas presentation: "+e+" (display "+d.getName()+" flags 0x"+Integer.toHexString(d.getFlags())+")");
                 p=null;
             }
             if (p!=null) {
@@ -412,7 +412,7 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
         main.post(() -> {
             if (destroyed) return;
             try { ((ActivityManager)activity.getSystemService(Context.ACTIVITY_SERVICE)).moveTaskToFront(activity.getTaskId(),0); }
-            catch (RuntimeException e) { android.util.Log.w("Bloodborne","atlas: moveTaskToFront: "+e); }
+            catch (RuntimeException e) { android.util.Log.w("Sekiro","atlas: moveTaskToFront: "+e); }
             main.postDelayed(() -> {
                 if (destroyed || mainHasTop==null || mainHasTop.getAsBoolean() || fallbackTried || atlasActivity==null) return;
                 fallbackTried=true; // still not back: ask for the game's activity on its display, brought to the front of its task
@@ -420,7 +420,7 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
                     Intent i=new Intent(activity,activity.getClass()).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                     ActivityOptions o=ActivityOptions.makeBasic(); o.setLaunchDisplayId(mainDisplayId());
                     activity.startActivity(i,o.toBundle());
-                } catch (RuntimeException e) { android.util.Log.w("Bloodborne","atlas: reorder to front: "+e); }
+                } catch (RuntimeException e) { android.util.Log.w("Sekiro","atlas: reorder to front: "+e); }
             },700);
         });
     }
@@ -534,7 +534,7 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
             Bitmap bg=decode(new File(art,"background.png")), pc=decode(new File(art,"parchment.png")), ic=decode(new File(art,"icons.png"));
             Typeface face=null;
             File ttf=new File(art,"fallback.ttf");
-            if (ttf.isFile()) { try { face=Typeface.createFromFile(ttf); } catch (RuntimeException e) { android.util.Log.w("Bloodborne","atlas font: "+e); } }
+            if (ttf.isFile()) { try { face=Typeface.createFromFile(ttf); } catch (RuntimeException e) { android.util.Log.w("Sekiro","atlas font: "+e); } }
             final Typeface f=face;
             main.post(() -> {
                 artLoading=false; if (destroyed) return;
@@ -547,7 +547,7 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
     }
     private static Bitmap decode(File f) {
         try { return f.isFile() ? BitmapFactory.decodeFile(f.getPath()) : null; }
-        catch (Throwable e) { android.util.Log.w("Bloodborne","atlas art "+f.getName()+": "+e); return null; }
+        catch (Throwable e) { android.util.Log.w("Sekiro","atlas art "+f.getName()+": "+e); return null; }
     }
 
     private boolean needTick() {
@@ -649,7 +649,7 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
             extra.add("BB_ATLAS_FLAGS_FILE="+flags.getPath());
             launchedWithAtlas=true;
             main.post(() -> applyRequest(r,false));
-        } catch (Exception e) { android.util.Log.w("Bloodborne","atlas launch: "+e); }
+        } catch (Exception e) { android.util.Log.w("Sekiro","atlas launch: "+e); }
     }
 
     // ---- the map pack's update (at the game's start, or from the menu) ----
@@ -737,7 +737,7 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
                     for (UpdateListener l:new ArrayList<>(updateListeners)) l.progress(updateDone,updateTotal,true);
                 }));
             } catch (java.util.concurrent.CancellationException e) { cancelled=true; }
-            catch (Exception e) { failure=AtlasPack.message(e); android.util.Log.e("Bloodborne","map pack: "+e); }
+            catch (Exception e) { failure=AtlasPack.message(e); android.util.Log.e("Sekiro","map pack: "+e); }
             final String problem=failure; final boolean stopped=cancelled;
             main.post(() -> finishUpdate(job,problem,stopped));
         },"Atlas-download");
@@ -776,12 +776,12 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
             File art=new File(AtlasPack.dir(base),"art");
             final Bitmap bg=decode(new File(art,"background.png")), pc=decode(new File(art,"parchment.png")), ic=decode(new File(art,"icons.png"));
             Typeface face=null; File ttf=new File(art,"fallback.ttf");
-            if (ttf.isFile()) { try { face=Typeface.createFromFile(ttf); } catch (RuntimeException e) { android.util.Log.w("Bloodborne","atlas font: "+e); } }
+            if (ttf.isFile()) { try { face=Typeface.createFromFile(ttf); } catch (RuntimeException e) { android.util.Log.w("Sekiro","atlas font: "+e); } }
             final Typeface f=face;
             FlagRequest request=null;
             if (launchedWithAtlas) {
                 try { request=writeRequest(m,new File(base,"atlas.flags")); }
-                catch (Exception e) { android.util.Log.w("Bloodborne","atlas flags after the update: "+e); }
+                catch (Exception e) { android.util.Log.w("Sekiro","atlas flags after the update: "+e); }
             }
             final FlagRequest r=request;
             main.post(() -> {
@@ -835,7 +835,7 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
                 if (lp.preferredDisplayModeId==best.getModeId()) return;
                 lp.preferredDisplayModeId=best.getModeId();
                 w.setAttributes(lp);
-            } catch (RuntimeException e) { android.util.Log.w("Bloodborne","atlas display mode: "+e); }
+            } catch (RuntimeException e) { android.util.Log.w("Sekiro","atlas display mode: "+e); }
         }
         /** The listed mode with the most pixels; among those the current refresh rate, else the highest up to 60 Hz. */
         static Display.Mode bestMode(Display d) {

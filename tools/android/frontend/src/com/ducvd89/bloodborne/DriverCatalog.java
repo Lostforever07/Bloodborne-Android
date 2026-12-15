@@ -225,7 +225,7 @@ final class DriverCatalog {
             Files.write(partial.toPath(),new JSONObject().put("version",CACHE_VERSION).put("fetched",result.fetched).put("etag",result.etag)
                 .put("entries",array).toString().getBytes(StandardCharsets.UTF_8));
             if (!partial.renameTo(cache)) partial.delete();
-        } catch (Exception e) { android.util.Log.w("Bloodborne","driver catalog cache: "+e); } // only the cache is lost
+        } catch (Exception e) { android.util.Log.w("Sekiro","driver catalog cache: "+e); } // only the cache is lost
     }
 
     private static HttpURLConnection open(String address) throws IOException {

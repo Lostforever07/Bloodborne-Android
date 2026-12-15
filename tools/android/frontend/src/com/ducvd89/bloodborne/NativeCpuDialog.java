@@ -157,7 +157,7 @@ final class NativeCpuDialog {
     private void render(NativeCpu.State s) {
         if (box == null) return;
         box.removeAllViews();
-        box.addView(line("Bloodborne runs as native ARM64 code that is built from your own game files. It cannot be downloaded. Build it on this phone "
+        box.addView(line("Sekiro runs as native ARM64 code that is built from your own game files. It cannot be downloaded. Build it on this phone "
             + "(a few minutes, the phone gets hot), or on a PC with the Rebuild Tool and copy its aot folder into the game folder.", 13, TEXT, false));
         Button rebuildButton = new Button(activity); rebuildButton.setText("Rebuild on this phone"); rebuildButton.setAllCaps(false);
         rebuildButton.setEnabled(!busy);
@@ -332,7 +332,7 @@ final class NativeCpuDialog {
             } catch (NativeCpu.Problem p) { problem = p.getMessage(); }
             catch (IOException | RuntimeException e) {
                 problem = "The files could not be read: " + (e.getMessage() != null ? e.getMessage() : e.toString());
-                android.util.Log.w("Bloodborne", "native cpu import: " + e);
+                android.util.Log.w("Sekiro", "native cpu import: " + e);
             }
             final String failure = problem; final NativeCpu.Info done = info;
             main.post(() -> {

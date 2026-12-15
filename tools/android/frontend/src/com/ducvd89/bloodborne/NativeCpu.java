@@ -32,7 +32,7 @@ final class NativeCpu {
     static final String TOOL_VERSION_TEXT = "1.2.0";
     /** The rebuild dialog's title and the full-screen message's text (the reason leads, see {@link Needed}). */
     static final String NEEDED_TITLE = "Native code needed";
-    static final String NEEDED_TEXT = "Bloodborne runs as native ARM64 code made from your own game files. It has to be built again for this phone: once, "
+    static final String NEEDED_TEXT = "Sekiro runs as native ARM64 code made from your own game files. It has to be built again for this phone: once, "
         + "and your saves are not touched.";
 
     /** Why the native code has to be built (or built again). */
@@ -183,7 +183,7 @@ final class NativeCpu {
                 + "). Build it from the same game folder the app uses, with the 1.09 update merged in.";
         }
         if (info.gameId != null && !GameCheck.SUPPORTED_TITLES.contains(info.gameId))
-            return "It was built from " + info.gameId + ", which is not a Bloodborne game folder the app supports.";
+            return "It was built from " + info.gameId + ", which is not a Sekiro game folder the app supports.";
         if (info.gameVersion != null && !GameCheck.SUPPORTED_VERSION.equals(info.gameVersion))
             return "It was built from game version " + info.gameVersion + "; the app runs version " + GameCheck.SUPPORTED_VERSION + ".";
         if (gameVersion != null && info.gameVersion != null && !gameVersion.equals(info.gameVersion))

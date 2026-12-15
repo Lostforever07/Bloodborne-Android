@@ -25,7 +25,7 @@ final class AotBuild {
     static final double[] WEIGHTS = {1, 2, 2, 93, 1, 1};
     /** The output does not depend on --jobs or on the memory with a fixed shard count. */
     static final int SHARDS = 64;
-    static final int MAX_JOBS = 4;
+    static final int MAX_JOBS = 2;
     /** Memory: about 0.5 GB + 0.8 GB per job (the tool's measurement: 4 jobs peaked at 3.8 GB). */
     static final double RAM_BASE_GB = 0.5, RAM_PER_JOB_GB = 0.8;
     /** What the work folder takes while it works (objects and the result) and what is left to install the result and keep going. */

@@ -94,7 +94,7 @@ final class AtlasModel {
                 for (int k=0;k<4;++k) a.bounds[k]=(float)b.optDouble(k,0);
                 if (a.bounds[2]>a.bounds[0] && a.bounds[3]>a.bounds[1]) m.areas.add(a);
             }
-        } catch (Exception e) { m.error="atlas.json: "+e.getMessage(); android.util.Log.w("Bloodborne","atlas: "+e); return m; }
+        } catch (Exception e) { m.error="atlas.json: "+e.getMessage(); android.util.Log.w("Sekiro","atlas: "+e); return m; }
         try {
             File file=find(maps,root,"catalog.json");
             if (file.isFile()) {
@@ -128,7 +128,7 @@ final class AtlasModel {
                                 }
                                 r.tris=block(catalogBin,catalogBin.limit(),t.optLong(0),t.optLong(1)*6);
                                 for (float v:r.tris) if (!finite(v)) { r.tris=new float[0]; break; }
-                            } catch (Exception e) { android.util.Log.w("Bloodborne","atlas catalog.bin: "+e); }
+                            } catch (Exception e) { android.util.Log.w("Sekiro","atlas catalog.bin: "+e); }
                         } else if (t!=null) {
                             float[] buf=new float[t.length()*6]; int n=0;
                             for (int k=0;k<t.length();++k) {
@@ -143,7 +143,7 @@ final class AtlasModel {
                     }
                 }
             }
-        } catch (Throwable e) { android.util.Log.w("Bloodborne","atlas catalog: "+e); }
+        } catch (Throwable e) { android.util.Log.w("Sekiro","atlas catalog: "+e); }
         m.features=AtlasFeatures.load(find(maps,root,"features.json"));
         m.loadNav(maps);
         return m;
@@ -163,7 +163,7 @@ final class AtlasModel {
             try {
                 a.gates=NavGate.parse(read(g));
                 for (NavGate gate:a.gates) for (NavGate.Flag f:gate.flags) navFlagIds.add(f.id);
-            } catch (Exception e) { a.gates=null; a.navData=false; android.util.Log.w("Bloodborne","atlas gates "+a.id+": "+e); }
+            } catch (Exception e) { a.gates=null; a.navData=false; android.util.Log.w("Sekiro","atlas gates "+a.id+": "+e); }
         }
     }
     /** The pack has route data for at least one area. */
@@ -256,7 +256,7 @@ final class AtlasModel {
         } catch (Throwable e) {
             a.error=e.getMessage()!=null ? e.getMessage() : e.toString();
             a.state=FAILED;
-            android.util.Log.w("Bloodborne","atlas area "+a.id+": "+e);
+            android.util.Log.w("Sekiro","atlas area "+a.id+": "+e);
         }
     }
 

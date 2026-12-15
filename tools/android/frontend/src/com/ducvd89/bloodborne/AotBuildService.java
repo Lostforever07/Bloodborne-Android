@@ -106,7 +106,7 @@ public final class AotBuildService extends Service {
         Intent i = new Intent(c, AotBuildService.class).putExtra(EXTRA_GAME, gameDir).putExtra(EXTRA_JOBS, jobs);
         try { c.startForegroundService(i); }
         catch (RuntimeException e) {
-            android.util.Log.w("Bloodborne", "aot build: service: " + e);
+            android.util.Log.w("Sekiro", "aot build: service: " + e);
             update(s -> { s.phase = Phase.FAILED; s.error = "The build service could not be started: " + e.getMessage(); });
         }
     }
@@ -152,12 +152,12 @@ public final class AotBuildService extends Service {
         final String game = intent.getStringExtra(EXTRA_GAME);
         final int jobs = Math.max(1, intent.getIntExtra(EXTRA_JOBS, 1));
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Bloodborne:aot-build");
+        wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Sekiro:aot-build");
         wake.acquire(90 * 60 * 1000L); // never more than the longest build on a slow phone plus a margin
         worker = new Thread(() -> {
             try { build(new File(game), jobs); }
             catch (Throwable t) { // never leave the dialog waiting
-                android.util.Log.e("Bloodborne", "aot build: " + t, t);
+                android.util.Log.e("Sekiro", "aot build: " + t, t);
                 update(s -> { s.phase = Phase.FAILED; s.error = "The build failed: " + t; });
             } finally {
                 child = null;
@@ -215,7 +215,7 @@ public final class AotBuildService extends Service {
     private File base() { return new File(getFilesDir(), "bbport"); }
 
     private void say(PrintWriter log, String line) {
-        android.util.Log.i("Bloodborne", "aot build: " + line);
+        android.util.Log.i("Sekiro", "aot build: " + line);
         if (log != null) { log.println(line); log.flush(); }
     }
 
@@ -332,7 +332,7 @@ public final class AotBuildService extends Service {
     }
 
     private void fail(String message) {
-        android.util.Log.w("Bloodborne", "aot build failed: " + message);
+        android.util.Log.w("Sekiro", "aot build failed: " + message);
         update(s -> { s.phase = Phase.FAILED; s.error = message; });
     }
     private void notifyNow() {

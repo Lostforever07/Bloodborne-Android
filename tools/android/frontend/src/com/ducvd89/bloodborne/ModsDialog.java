@@ -44,7 +44,7 @@ import org.json.JSONObject;
  *  (D-pad, A, B) and touch. */
 final class ModsDialog {
     static final int REQUEST_FOLDER=4, REQUEST_ARCHIVE=5, REQUEST_STORAGE=6;
-    static final String DEFAULT_DIR="/storage/emulated/0/Bloodborne/mods";
+    static final String DEFAULT_DIR="/storage/emulated/0/Sekiro/mods";
     private static final int TEXT=0xffe8dfc9, GOLD=0xffc6ad76, WARN=0xffe5a04b;
 
     /** What the dialog needs from the activity. */
@@ -129,7 +129,7 @@ final class ModsDialog {
             l.dir=o.modsDir; l.exists=o.exists; l.error=o.error;
             for (ModManager.Mod m:o.mods) l.mods.add(parse(m));
         } catch (Exception e) {
-            android.util.Log.w("Bloodborne","mods list: "+e);
+            android.util.Log.w("Sekiro","mods list: "+e);
             l.error="The mods could not be read ("+e.getMessage()+").";
         }
         last=l; lastAt=SystemClock.elapsedRealtime();
@@ -174,7 +174,7 @@ final class ModsDialog {
         master.setChecked(masterWas); master.setPadding(0,dp(6),0,dp(6));
         box.addView(master);
         TextView note=new TextView(activity); note.setTextSize(13); note.setAlpha(0.8f);
-        note.setText("Mods must be made for Bloodborne 1.09. Mods that change the game's files take effect when the game restarts.");
+        note.setText("Mods must be made for Sekiro 1.09. Mods that change the game's files take effect when the game restarts.");
         box.addView(note);
         folderText=new TextView(activity); folderText.setTextSize(13); folderText.setTextColor(TEXT);
         folderText.setPadding(0,dp(10),0,0);
@@ -529,7 +529,7 @@ final class ModsDialog {
                 cancelled=true;
             } catch (Exception e) {
                 failure=e.getMessage()!=null ? e.getMessage() : e.toString();
-                if (!(e instanceof ModArchive.Rejected)) android.util.Log.e("Bloodborne","mod install: "+e);
+                if (!(e instanceof ModArchive.Rejected)) android.util.Log.e("Sekiro","mod install: "+e);
             } finally {
                 if (tmp!=null) tmp.delete();
             }
@@ -595,7 +595,7 @@ final class ModsDialog {
             SafeWrite.write(new File(host.baseDir(),"mods.json"),o.toString());
             return true;
         } catch (Exception e) {
-            android.util.Log.e("Bloodborne","mods.json: "+e);
+            android.util.Log.e("Sekiro","mods.json: "+e);
             return false;
         }
     }

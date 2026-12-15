@@ -90,7 +90,7 @@ final class SafeWrite {
 
     private static void log(String message) {
         try { // by reflection: no Android classes at compile time, so a desktop JDK builds this file
-            Class.forName("android.util.Log").getMethod("w",String.class,String.class).invoke(null,"Bloodborne",message);
-        } catch (Throwable t) { System.err.println("Bloodborne: "+message); }
+            Class.forName("android.util.Log").getMethod("w",String.class,String.class).invoke(null,"Sekiro",message);
+        } catch (Throwable t) { System.err.println("Sekiro: "+message); }
     }
 }

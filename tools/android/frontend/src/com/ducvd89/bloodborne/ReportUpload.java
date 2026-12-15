@@ -59,7 +59,7 @@ final class ReportUpload {
             try { return upload(h,zip,userAgent,job,progress); }
             catch (IOException ex) {
                 if (job.cancelled) throw new Cancelled();
-                android.util.Log.w("Bloodborne","report upload to "+h.name+": "+ex);
+                android.util.Log.w("Sekiro","report upload to "+h.name+": "+ex);
                 if (why.length()>0) why.append('\n');
                 why.append(h.name).append(": ").append(ex.getMessage()==null ? ex.toString() : ex.getMessage());
             }
@@ -68,7 +68,7 @@ final class ReportUpload {
     }
 
     private static String upload(Host h,File zip,String userAgent,Job job,Progress progress) throws IOException {
-        String boundary="----BloodborneReport"+UUID.randomUUID().toString().replace("-","");
+        String boundary="----SekiroReport"+UUID.randomUUID().toString().replace("-","");
         StringBuilder head=new StringBuilder();
         for (String[] kv:h.extra) {
             head.append("--").append(boundary).append("\r\nContent-Disposition: form-data; name=\"").append(kv[0])

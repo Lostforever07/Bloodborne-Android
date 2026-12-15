@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *  activity starts it. */
 final class GameInstaller {
     static final int REQUEST_PKG=7, REQUEST_DEST=8;
-    static final String DEFAULT_DEST="/storage/emulated/0/Bloodborne";
+    static final String DEFAULT_DEST="/storage/emulated/0/Sekiro";
     /** A PKG whose path cannot be read is copied only when it is smaller than this. */
     static final long COPY_LIMIT=1L<<30;
 
@@ -157,7 +157,7 @@ final class GameInstaller {
         if (pending==null) { end(); return; }
         new AlertDialog.Builder(activity).setTitle("Install "+pendingName).setCancelable(false)
             .setMessage("Choose the folder to install into. A folder named after the game's serial (for example "
-                +"CUSA12047) is created inside it and becomes the game folder.\n\nYou need free space about the size of the PKG.")
+                +"CUSA13801) is created inside it and becomes the game folder.\n\nYou need free space about the size of the PKG.")
             .setNegativeButton("Cancel",(d,w) -> { discard(); end(); })
             .setPositiveButton("Choose folder…",(d,w) -> pickDest()).show();
     }
@@ -213,7 +213,7 @@ final class GameInstaller {
             } catch (CancellationException e) { cancelled=true;
             } catch (Exception e) {
                 failure=e.getMessage()!=null ? e.getMessage() : e.toString();
-                android.util.Log.e("Bloodborne","game install: "+e);
+                android.util.Log.e("Sekiro","game install: "+e);
             } finally { if (temporary && !(result!=null && result.damaged!=null)) pkg.delete(); } // a damaged one is kept for "Install anyway"
             PkgInstaller.GameResult o=result; String problem=failure; boolean stop=cancelled;
             main.post(() -> {
@@ -240,7 +240,7 @@ final class GameInstaller {
         // Not ready: the install found an older version (the base game, or an update before 1.06).
         String title=o.titleId==null ? "" : o.titleId;
         String version=o.appVer==null ? "" : o.appVer.replaceFirst("^0(?=\\d)","");
-        String what="Installed: Bloodborne"+(title.isEmpty() ? "" : " "+title)
+        String what="Installed: Sekiro"+(title.isEmpty() ? "" : " "+title)
             +", version "+(version.isEmpty() ? "unknown" : version)+(where.isEmpty() ? "" : "\nin "+where)+".";
         new AlertDialog.Builder(activity).setTitle("Update 1.06 needed")
             .setMessage(what+"\n\nThe game runs only with version 1.06: install the 1.06 update PKG to play.")

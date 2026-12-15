@@ -226,7 +226,7 @@ final class OnlineSettings {
                 else if (line.startsWith("cheat_items=")) items=line.substring(12).trim();
             }
             SafeWrite.write(state,("1".equals(health) ? "1" : "0")+("1".equals(items) ? "1" : "0")+"\n");
-        } catch (IOException e) { android.util.Log.w("Bloodborne","cheats.state: "+e); }
+        } catch (IOException e) { android.util.Log.w("Sekiro","cheats.state: "+e); }
     }
 
     // ---- secrets kept out of logs ----

@@ -142,7 +142,7 @@ final class SteamDllDialog implements IAuthenticator {
     }
 
     private void status(String text) {
-        android.util.Log.i("Bloodborne","Steam: "+(text.startsWith("Signed in as ") ? "signed in" : safe(text))); // no account name
+        android.util.Log.i("Sekiro","Steam: "+(text.startsWith("Signed in as ") ? "signed in" : safe(text))); // no account name
         main.post(() -> status.setText(text));
     }
     private void cancel() {
@@ -174,7 +174,7 @@ final class SteamDllDialog implements IAuthenticator {
             connected.get(TIMEOUT,TimeUnit.SECONDS);
 
             AuthSessionDetails details=new AuthSessionDetails();
-            details.deviceFriendlyName="Bloodborne for Android";
+            details.deviceFriendlyName="Sekiro for Android";
             details.persistentSession=false;
             QrAuthSession session=steam.getAuthentication().beginAuthSessionViaQR(details).get(TIMEOUT,TimeUnit.SECONDS);
             session.setChallengeUrlChanged(s -> showQr(s.getChallengeUrl()));
@@ -198,7 +198,7 @@ final class SteamDllDialog implements IAuthenticator {
             finished=true;
             status("Lossless.dll is ready. Turn on Lossless Scaling in Frame generation (menu); it applies at once.");
         } catch (Throwable e) {
-            android.util.Log.w("Bloodborne","Steam: Lossless.dll download failed: "+safe(message(e))); // no stack: it can quote request URLs
+            android.util.Log.w("Sekiro","Steam: Lossless.dll download failed: "+safe(message(e))); // no stack: it can quote request URLs
             if (!finished) status(message(e));
         } finally {
             finished=true;
@@ -211,7 +211,7 @@ final class SteamDllDialog implements IAuthenticator {
         try {
             AuthSessionDetails details=new AuthSessionDetails();
             details.username=user; details.password=password;
-            details.deviceFriendlyName="Bloodborne for Android";
+            details.deviceFriendlyName="Sekiro for Android";
             details.persistentSession=false;
             details.authenticator=this;
             AuthPollResult result=client.getAuthentication().beginAuthSessionViaCredentials(details)
@@ -275,7 +275,7 @@ final class SteamDllDialog implements IAuthenticator {
                         return;
                     } catch (CancellationException e) { throw e;
                     } catch (Exception e) {
-                        android.util.Log.w("Bloodborne","Steam: content server "+server.getHost()+" failed: "+safe(message(e)));
+                        android.util.Log.w("Sekiro","Steam: content server "+server.getHost()+" failed: "+safe(message(e)));
                         last=e; // the next content server
                     }
                 }

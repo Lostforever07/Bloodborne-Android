@@ -162,7 +162,7 @@ final class SettingsDialog {
                 int eq=line.indexOf('=');
                 if (eq>0 && !line.startsWith("#")) values.put(line.substring(0,eq).trim(),line.substring(eq+1).trim());
             }
-        } catch (Exception ex) { android.util.Log.e("Bloodborne","settings: "+ex); }
+        } catch (Exception ex) { android.util.Log.e("Sekiro","settings: "+ex); }
     }
     /** Changed keys replace their lines; new keys are appended. Written whole and synced, then renamed. */
     private boolean save(Map<String,String> changed) {
@@ -176,7 +176,7 @@ final class SettingsDialog {
         }
         for (Map.Entry<String,String> e:pending.entrySet()) out.add(e.getKey()+"="+e.getValue());
         try { SafeWrite.writeLines(file,out); }
-        catch (Exception ex) { android.util.Log.e("Bloodborne","settings: "+ex); return false; }
+        catch (Exception ex) { android.util.Log.e("Sekiro","settings: "+ex); return false; }
         return true;
     }
     /** One setting, written at once (the GPU driver menu). Before the first start the file is
@@ -190,7 +190,7 @@ final class SettingsDialog {
         SafeWrite.repair(file); // all NUL bytes: missing, so the defaults below
         if (!file.isFile() && defaults.isFile())
             try { SafeWrite.write(file,java.nio.file.Files.readAllBytes(defaults.toPath())); }
-            catch (Exception ex) { android.util.Log.e("Bloodborne","settings: "+ex); }
+            catch (Exception ex) { android.util.Log.e("Sekiro","settings: "+ex); }
         load(); return save(changed);
     }
     /** The settings as they are in the file now. */
@@ -501,7 +501,7 @@ final class SettingsDialog {
             box.addView(note);
         }
         TextView restartNote=new TextView(activity); restartNote.setTextSize(13); restartNote.setAlpha(0.7f);
-        restartNote.setText("For Bloodborne 1.09 offline play. They switch at once, while you play.");
+        restartNote.setText("For Sekiro 1.09 offline play. They switch at once, while you play.");
         restartNote.setPadding(0,dp(8),0,0);
         box.addView(restartNote);
         ScrollView scroll=new ScrollView(activity); scroll.addView(box);
@@ -521,7 +521,7 @@ final class SettingsDialog {
     /** "10": infinite health on, items off (run-bionic.sh's BB_CHEATS_FILE), written whole and synced, then renamed. */
     private static boolean writeCheatState(File state,boolean health,boolean items) {
         try { SafeWrite.write(state,(health ? "1" : "0")+(items ? "1" : "0")+"\n"); }
-        catch (Exception ex) { android.util.Log.e("Bloodborne","cheats: "+ex); return false; }
+        catch (Exception ex) { android.util.Log.e("Sekiro","cheats: "+ex); return false; }
         return true;
     }
 }

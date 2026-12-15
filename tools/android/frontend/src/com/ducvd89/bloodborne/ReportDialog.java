@@ -64,7 +64,7 @@ final class ReportDialog {
             try { result=LogReport.build(activity,host.base(),host.facts(),host.downloads()); }
             catch (Exception ex) {
                 problem=ex.getMessage()==null ? ex.toString() : ex.getMessage();
-                android.util.Log.e("Bloodborne","report: "+ex);
+                android.util.Log.e("Sekiro","report: "+ex);
             }
             LogReport.Result done=result; String failure=problem;
             host.post(() -> {
@@ -146,8 +146,8 @@ final class ReportDialog {
         try {
             Uri uri=ReportProvider.uriOf(activity,r.zip);
             Intent send=new Intent(Intent.ACTION_SEND).setType("application/zip")
-                .putExtra(Intent.EXTRA_STREAM,uri).putExtra(Intent.EXTRA_SUBJECT,"Bloodborne for Android logs")
-                .putExtra(Intent.EXTRA_TEXT,"Logs for a Bloodborne for Android issue: "+r.zip.getName())
+                .putExtra(Intent.EXTRA_STREAM,uri).putExtra(Intent.EXTRA_SUBJECT,"Sekiro for Android logs")
+                .putExtra(Intent.EXTRA_TEXT,"Logs for a Sekiro for Android issue: "+r.zip.getName())
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             send.setClipData(ClipData.newRawUri(r.zip.getName(),uri));
             activity.startActivity(Intent.createChooser(send,"Share the logs"));

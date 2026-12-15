@@ -36,7 +36,7 @@ final class RuntimeInstaller {
                 new File(files, "bbport/patch-parts").isDirectory();
     }
 
-    private static void log(String line) { android.util.Log.i("Bloodborne", line); }
+    private static void log(String line) { android.util.Log.i("Sekiro", line); }
 
     /** Synchronized: the game's start and the PKG/mod installers (before their first script) both call it. */
     static synchronized void ensure(Context context, File files, Consumer<String> status) throws Exception {
@@ -55,7 +55,7 @@ final class RuntimeInstaller {
             return;
         }
 
-        status.accept("Installing Bloodborne runtime…");
+        status.accept("Installing Sekiro runtime…");
         File archive = new File(files, "runtime.tar.gz.part");
         MessageDigest sha = MessageDigest.getInstance("SHA-256");
         try {

@@ -91,7 +91,7 @@ final class AppUpdater {
         try {
             PackageInstaller installer=activity.getPackageManager().getPackageInstaller();
             for (PackageInstaller.SessionInfo s:installer.getMySessions()) installer.abandonSession(s.getSessionId());
-        } catch (Exception e) { android.util.Log.w("Bloodborne","update cleanup: "+e); }
+        } catch (Exception e) { android.util.Log.w("Sekiro","update cleanup: "+e); }
     }
 
     /** Ends everything: cancels a download, closes the dialogs, stops listening for the install's result. */
@@ -113,7 +113,7 @@ final class AppUpdater {
             try { found=UpdateCatalog.latest(); }
             catch (Exception e) {
                 failure=DriverCatalog.message(e);
-                android.util.Log.w("Bloodborne","update check: "+e);
+                android.util.Log.w("Sekiro","update check: "+e);
             }
             UpdateCatalog.Release release=found; String problem=failure;
             main.post(() -> {
@@ -121,7 +121,7 @@ final class AppUpdater {
                 if (!live()) return;
                 if (problem!=null) { host.detail("Could not check: "+problem); toast("Could not check for updates: "+problem); }
                 else if (release==null || UpdateCatalog.compare(release.version,installed)<=0) {
-                    host.detail("Up to date"); toast("Bloodborne "+installed+" is up to date");
+                    host.detail("Up to date"); toast("Sekiro "+installed+" is up to date");
                 } else {
                     host.detail(release.version+" available");
                     offer(release);
@@ -169,8 +169,8 @@ final class AppUpdater {
     private void withPermission(Runnable next) {
         if (allowed()) { next.run(); return; }
         builder().setTitle("Allow installing updates")
-            .setMessage("Android needs your permission for Bloodborne to install its own update. "
-                +"In the next screen, allow \"Install unknown apps\" for Bloodborne, then come back.")
+            .setMessage("Android needs your permission for Sekiro to install its own update. "
+                +"In the next screen, allow \"Install unknown apps\" for Sekiro, then come back.")
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Open settings",(d,w) -> {
                 afterPermission=next;
@@ -179,7 +179,7 @@ final class AppUpdater {
                         Uri.parse("package:"+activity.getPackageName())));
                 } catch (Exception e) {
                     afterPermission=null;
-                    notice("Cannot open the settings","Allow Bloodborne to install unknown apps in Android's settings, then try again.");
+                    notice("Cannot open the settings","Allow Sekiro to install unknown apps in Android's settings, then try again.");
                 }
             }).setOnDismissListener(d -> host.closed()).show();
     }
@@ -188,7 +188,7 @@ final class AppUpdater {
         Runnable next=afterPermission;
         if (next==null) return;
         afterPermission=null;
-        if (allowed()) next.run(); else toast("Installing updates is not allowed for Bloodborne");
+        if (allowed()) next.run(); else toast("Installing updates is not allowed for Sekiro");
     }
 
     // ---- Download ----
@@ -210,7 +210,7 @@ final class AppUpdater {
     }
 
     private void download(UpdateCatalog.Release release) {
-        if (!release.url.startsWith(UpdateCatalog.DOWNLOADS) || !release.asset.matches("Bloodborne-[0-9.]+\\.apk")) {
+        if (!release.url.startsWith(UpdateCatalog.DOWNLOADS) || !release.asset.matches("Sekiro-[0-9.]+\\.apk")) {
             notice("Update not downloaded","The release does not point to this app's downloads."); return;
         }
         File dir=folder(release.size);
@@ -227,7 +227,7 @@ final class AppUpdater {
         bar.setIndeterminate(true);
         box.addView(message); box.addView(bar,new LinearLayout.LayoutParams(-1,-2));
         DriverCatalog.Download dl=new DriverCatalog.Download(); download=dl;
-        progress=builder().setTitle("Bloodborne "+release.version).setView(box).setCancelable(false)
+        progress=builder().setTitle("Sekiro "+release.version).setView(box).setCancelable(false)
             .setNegativeButton("Cancel",(d,w) -> dl.cancel()).create();
         progress.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // minutes on a slow link
         progress.show();
@@ -236,7 +236,7 @@ final class AppUpdater {
             try {
                 if (sha.isEmpty()) sha=UpdateCatalog.checksum(release);
                 if (sha.isEmpty()) throw new java.io.IOException("This release has no checksum to verify the download with, so it is not installed.");
-                DriverCatalog.Entry entry=new DriverCatalog.Entry("android-"+release.version,"Bloodborne "+release.version,
+                DriverCatalog.Entry entry=new DriverCatalog.Entry("android-"+release.version,"Sekiro "+release.version,
                     "app","",release.asset,release.size,release.url,sha);
                 dl.run(entry,part,(have,total) -> main.post(() -> {
                     message.setText((have*100/total)+"% · "+DriverCatalog.megabytes(have)+" of "+DriverCatalog.megabytes(total));
@@ -250,7 +250,7 @@ final class AppUpdater {
             } catch (Exception ex) {
                 failure=DriverCatalog.message(ex);
                 if (failure.equals("Offline")) failure="Offline — the download could not be completed.";
-                android.util.Log.e("Bloodborne","update download: "+ex);
+                android.util.Log.e("Sekiro","update download: "+ex);
             } finally { part.delete(); if (!done) apk.delete(); }
             String problem=failure, checked=sha; boolean stopped=cancelled, ok=done;
             main.post(() -> {
@@ -267,9 +267,9 @@ final class AppUpdater {
     // ---- Install ----
     /** The APK is downloaded and checked: the last question before the game closes. */
     private void confirm(UpdateCatalog.Release release,File apk,String sha) {
-        builder().setTitle("Install Bloodborne "+release.version+"?")
+        builder().setTitle("Install Sekiro "+release.version+"?")
             .setMessage("The download is complete and verified. Installing closes the game: any unsaved progress is lost. "
-                +"Android asks you to confirm, then Bloodborne starts again as the new version.")
+                +"Android asks you to confirm, then Sekiro starts again as the new version.")
             .setCancelable(false)
             .setNegativeButton("Cancel",(d,w) -> apk.delete())
             .setPositiveButton("Install",(d,w) -> withPermission(() -> install(release,apk,sha)))
@@ -279,7 +279,7 @@ final class AppUpdater {
      *  and commits it; the result comes to the receiver. */
     private void install(UpdateCatalog.Release release,File apk,String sha) {
         listen();
-        AlertDialog preparing=builder().setTitle("Bloodborne "+release.version)
+        AlertDialog preparing=builder().setTitle("Sekiro "+release.version)
             .setMessage("Preparing the install…").setCancelable(false).create();
         preparing.show();
         Thread t=new Thread(() -> {
@@ -294,7 +294,7 @@ final class AppUpdater {
                 id=installer.createSession(params);
                 try (PackageInstaller.Session s=installer.openSession(id)) {
                     MessageDigest hash=MessageDigest.getInstance("SHA-256");
-                    try (InputStream in=new FileInputStream(apk); OutputStream out=s.openWrite("Bloodborne.apk",0,apk.length())) {
+                    try (InputStream in=new FileInputStream(apk); OutputStream out=s.openWrite("Sekiro.apk",0,apk.length())) {
                         byte[] buffer=new byte[1<<16];
                         for (int n; (n=in.read(buffer))>0;) { out.write(buffer,0,n); hash.update(buffer,0,n); }
                         s.fsync(out);
@@ -310,7 +310,7 @@ final class AppUpdater {
                 }
             } catch (Exception ex) {
                 failure=ex.getMessage()!=null ? ex.getMessage() : ex.toString();
-                android.util.Log.e("Bloodborne","update install: "+ex);
+                android.util.Log.e("Sekiro","update install: "+ex);
             } finally {
                 if (!committed && id>=0) { try { installer.abandonSession(id); } catch (Exception ignored) {} session=-1; }
                 apk.delete(); // the session holds its own copy
@@ -344,7 +344,7 @@ final class AppUpdater {
                 session=-1;
                 if (status==PackageInstaller.STATUS_SUCCESS) return; // the new version replaces this process
                 if (status==PackageInstaller.STATUS_FAILURE_ABORTED) {
-                    if (live()) notice("Update cancelled","The update was not installed. Bloodborne "+installed+" stays.");
+                    if (live()) notice("Update cancelled","The update was not installed. Sekiro "+installed+" stays.");
                     host.restartGame();
                     return;
                 }

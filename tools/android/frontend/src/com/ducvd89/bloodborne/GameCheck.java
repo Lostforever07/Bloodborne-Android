@@ -28,7 +28,7 @@ final class GameCheck {
     private GameCheck() {}
 
     static final List<String> SUPPORTED_TITLES = Collections.unmodifiableList(Arrays.asList("CUSA00900", "CUSA00207",
-        "CUSA00208", "CUSA00299", "CUSA01363", "CUSA03179", "CUSA12047", "CUSA03014", "CUSA03023"));
+        "CUSA00208", "CUSA00299", "CUSA01363", "CUSA03179", "CUSA13801", "CUSA03014", "CUSA03023"));
     static final String SUPPORTED_VERSION = "01.06";
     static final String SUPPORTED_IMAGE = "071df19c8880086d97182dbc057bc8cb37badaca57d9112683836b24a0444c0a";
     /** The 1.06 executable with Lance McDonald's 60 fps patch applied to it, as some dumps ship it (seen on US
@@ -301,7 +301,7 @@ final class GameCheck {
         if (imageHash.equals(lance)) return new Found("patched_eboot", title, version);
         if (!SUPPORTED_TITLES.contains(title)) return new Found("other_title", title, version);
         if (!version.equals(SUPPORTED_VERSION)) return new Found("missing_update", title, version);
-        if ("CUSA12047".equals(title) || "CUSA13801".equals(title) || "CUSA13909".equals(title) || "CUSA13910".equals(title)) return null;
+        if ("CUSA13801".equals(title) || "CUSA13801".equals(title) || "CUSA13909".equals(title) || "CUSA13910".equals(title)) return null;
         return new Found("wrong_eboot", title, version);
     }
 
@@ -310,7 +310,7 @@ final class GameCheck {
         String f = "Found " + found.title + " version " + found.version + " (sce_sys/param.sfo).";
         switch (found.kind) {
             case "missing_update": return f + " bbport needs the 1.06 update merged into the game folder: copy "
-                + "everything from the dumped 1.06 update (e.g. CUSA12047-patch) into the "
+                + "everything from the dumped 1.06 update (e.g. CUSA13801-patch) into the "
                 + "game folder, replacing files (eboot.bin and sce_sys too).";
             case "wrong_eboot": return f + " param.sfo is from 1.06 but eboot.bin is not: copy eboot.bin from "
                 + "the dumped 1.06 update into the game folder, replacing the old one.";
