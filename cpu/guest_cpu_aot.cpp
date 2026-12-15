@@ -1188,6 +1188,54 @@ static bool SekiroLibcDirtyFallback(GuestState* s, uint64_t vaddr) {
 BBR_EXPORT void bbr_dirty_entry(GuestState* s, uint64_t vaddr) {
     if (UnitFn variant = VariantRedirect(vaddr)) { variant(s); return; }  // a patch variant of this unit is active (guest_cpu_aot_hooks.inc)
     if (SekiroLibcDirtyFallback(s, vaddr)) return;
+    if (vaddr < E.text_end) {
+        s->rip = E.base + vaddr;
+        const bool handled = sekiro_interp::RunFallback(
+            s, E.base, E.text_end,
+            [vaddr](GuestState* gs, uint64_t dest) -> bool {
+                const uint64_t off = dest - E.base;
+                if (off < E.size) {
+                    if (off == vaddr) return false;
+                    if (UnitFn fn = Lookup(off)) {
+                        gs->rip = dest;
+                        fn(gs);
+                        return true;
+                    }
+                    if (UnitFn fn = GranCacheLookup(off)) {
+                        gs->rip = dest;
+                        gs->_pad1 = 1;
+                        fn(gs);
+                        return true;
+                    }
+                    if (GranularEntry(gs, dest, Current())) return true;
+                    return false;
+                }
+                Slow(gs, dest, true);
+                return true;
+            },
+            [vaddr](GuestState* gs, uint64_t callee) -> bool {
+                const uint64_t off = callee - E.base;
+                if (off < E.size) {
+                    if (off == vaddr) return false;
+                    if (UnitFn fn = Lookup(off)) {
+                        gs->rip = callee;
+                        fn(gs);
+                        return true;
+                    }
+                    if (UnitFn fn = GranCacheLookup(off)) {
+                        gs->rip = callee;
+                        gs->_pad1 = 1;
+                        fn(gs);
+                        return true;
+                    }
+                    if (GranularEntry(gs, callee, Current())) return true;
+                    return false;
+                }
+                Slow(gs, callee, false);
+                return true;
+            });
+        if (handled) return;
+    }
     s->rip = E.base + vaddr;
     NoteMiss(s, E.base + vaddr, Current(), MissKind::Patched);
 }

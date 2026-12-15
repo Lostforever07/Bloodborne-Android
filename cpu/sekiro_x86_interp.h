@@ -371,6 +371,53 @@ static inline void WriteXmm(GuestState* s, unsigned reg, const uint64_t in[2], b
         s->avx_high[reg & 15u][1] = 0;
     }
 }
+static inline void ReadYmm(const GuestState* s, unsigned reg, uint64_t out[4]) {
+    out[0] = s->xmm.sse.data[reg & 15u][0];
+    out[1] = s->xmm.sse.data[reg & 15u][1];
+    out[2] = s->avx_high[reg & 15u][0];
+    out[3] = s->avx_high[reg & 15u][1];
+}
+
+static inline void WriteYmm(GuestState* s, unsigned reg, const uint64_t in[4], bool is_256) {
+    s->xmm.sse.data[reg & 15u][0] = in[0];
+    s->xmm.sse.data[reg & 15u][1] = in[1];
+    s->avx_high[reg & 15u][0] = is_256 ? in[2] : 0;
+    s->avx_high[reg & 15u][1] = is_256 ? in[3] : 0;
+}
+
+static inline void ReadYmmMem(const GuestState* s, const ModRM& m, bool is_256, uint64_t out[4]) {
+    if (m.is_mem) {
+        std::memset(out, 0, 32);
+        std::memcpy(out, reinterpret_cast<const void*>(m.ea), is_256 ? 32u : 16u);
+    } else {
+        ReadYmm(s, m.rm, out);
+        if (!is_256) { out[2] = 0; out[3] = 0; }
+    }
+}
+
+static inline bool CmpFloat(float a, float b, uint8_t pred) {
+    bool unord = std::isnan(a) || std::isnan(b);
+    switch (pred & 0x1Fu) {
+        case 0: case 16: return !unord && a == b;
+        case 1: case 17: return !unord && a < b;
+        case 2: case 18: return !unord && a <= b;
+        case 3: case 19: return unord;
+        case 4: case 20: return unord || a != b;
+        case 5: case 21: return unord || !(a < b);
+        case 6: case 22: return unord || !(a <= b);
+        case 7: case 23: return !unord;
+        case 8: case 24: return unord || a == b;
+        case 9: case 25: return unord || a < b;
+        case 10: case 26: return unord || a <= b;
+        case 11: case 27: return false;
+        case 12: case 28: return !unord && a != b;
+        case 13: case 29: return !unord && !(a < b);
+        case 14: case 30: return !unord && !(a <= b);
+        case 15: case 31: return true;
+        default: return false;
+    }
+}
+
 
 template <typename TryTailFn, typename CallCompiledFn>
 bool RunFallback(GuestState* s, uint64_t base, uint64_t size,
@@ -451,7 +498,7 @@ bool RunFallback(GuestState* s, uint64_t base, uint64_t size,
             return false;
         };
 
-        // VEX 2-byte (0xC5) or 3-byte (0xC4)
+        // VEX 2-byte (0xC5) or 3-byte (0xC4): BMI1/2 + full 128/256-bit AVX + VMASKMOVPS/PD + FMA3
         if (!has_rex && (op == 0xC4 || op == 0xC5)) {
             uint8_t v_r = 0, v_x = 0, v_b = 0, v_m = 1, v_w = 0, v_vvvv = 0, v_l = 0, v_pp = 0;
             if (op == 0xC5) {
@@ -473,10 +520,27 @@ bool RunFallback(GuestState* s, uint64_t base, uint64_t size,
                 v_pp = b2 & 3u;
             }
             uint8_t vop = *p++;
+            const bool is_256 = (v_l != 0);
             const int vsz = v_w ? 8 : 4;
+
+            // VZEROUPPER (0x77, v_l=0) / VZEROALL (0x77, v_l=1) have no ModRM!
+            if (v_m == 1 && v_pp == 0 && vop == 0x77) {
+                for (unsigned r = 0; r < 16; ++r) {
+                    s->avx_high[r][0] = 0;
+                    s->avx_high[r][1] = 0;
+                    if (is_256) {
+                        s->xmm.sse.data[r][0] = 0;
+                        s->xmm.sse.data[r][1] = 0;
+                    }
+                }
+                rip += static_cast<uint64_t>(p - insn_start);
+                continue;
+            }
+
             ModRM m = DecodeModRM(s, p, rip, insn_start, v_r != 0, v_x != 0, v_b != 0, seg, addr32);
 
-            if (v_m == 2 && v_pp == 0 && vop == 0xF2) { // ANDN r, vvvv, r/m
+            // --- BMI1 / BMI2 ---
+            if (v_m == 2 && v_pp == 0 && vop == 0xF2) { // ANDN
                 uint64_t src1 = ReadReg(s, v_vvvv, vsz, true);
                 uint64_t src2 = ReadRM(s, m, vsz, true);
                 uint64_t res = (~src1) & src2 & MaskBits(vsz);
@@ -484,7 +548,7 @@ bool RunFallback(GuestState* s, uint64_t base, uint64_t size,
                 f.cf = false; f.of = false;
                 f.zf = (res == 0);
                 f.sf = (res & SignBit(vsz)) != 0;
-            } else if (v_m == 2 && vop == 0xF7) { // SHLX (pp=1), SARX (pp=2), SHRX (pp=3)
+            } else if (v_m == 2 && vop == 0xF7) { // SHLX/SARX/SHRX
                 uint64_t src = ReadRM(s, m, vsz, true);
                 uint8_t cnt = static_cast<uint8_t>(s->gregs[v_vvvv] & (vsz == 8 ? 63u : 31u));
                 uint64_t res = 0;
@@ -493,7 +557,7 @@ bool RunFallback(GuestState* s, uint64_t base, uint64_t size,
                 else if (v_pp == 2) res = static_cast<uint64_t>(SignExt(src, vsz) >> cnt) & MaskBits(vsz);
                 else return bail();
                 WriteReg(s, m.reg, vsz, res, true);
-            } else if (v_m == 2 && v_pp == 0 && vop == 0xF3) { // BLSR (/1), BLSMSK (/2), BLSI (/3)
+            } else if (v_m == 2 && v_pp == 0 && vop == 0xF3) { // BLSR/BLSMSK/BLSI
                 uint64_t src = ReadRM(s, m, vsz, true);
                 uint64_t res = 0;
                 uint8_t sub = m.reg & 7u;
@@ -507,8 +571,57 @@ bool RunFallback(GuestState* s, uint64_t base, uint64_t size,
                 f.sf = (res & SignBit(vsz)) != 0;
                 f.cf = (sub == 1 || sub == 2) ? (src == 0) : (src != 0);
                 f.of = false;
-            } else if (v_m == 1 && v_l == 0 && (vop == 0x10 || vop == 0x11) && (v_pp == 2 || v_pp == 3)) {
-                // VMOVSS (pp=2) / VMOVSD (pp=3)
+            // --- VMASKMOVPS / VMASKMOVPD (the main reason units are marked dirty!) ---
+            } else if (v_m == 2 && v_pp == 1 && (vop == 0x2C || vop == 0x2E)) { // VMASKMOVPS load (2C) / store (2E)
+                uint64_t mask_raw[4];
+                ReadYmm(s, v_vvvv, mask_raw);
+                uint32_t mask[8];
+                std::memcpy(mask, mask_raw, 32);
+                const int lanes = is_256 ? 8 : 4;
+                if (vop == 0x2C) {
+                    uint32_t out[8] = {};
+                    for (int i = 0; i < lanes; ++i) {
+                        if (mask[i] & 0x80000000u) {
+                            std::memcpy(&out[i], reinterpret_cast<const void*>(m.ea + static_cast<uint64_t>(i) * 4u), 4);
+                        }
+                    }
+                    uint64_t out64[4];
+                    std::memcpy(out64, out, 32);
+                    WriteYmm(s, m.reg, out64, is_256);
+                } else {
+                    uint64_t src_raw[4];
+                    ReadYmm(s, m.reg, src_raw);
+                    uint32_t src32[8];
+                    std::memcpy(src32, src_raw, 32);
+                    for (int i = 0; i < lanes; ++i) {
+                        if (mask[i] & 0x80000000u) {
+                            std::memcpy(reinterpret_cast<void*>(m.ea + static_cast<uint64_t>(i) * 4u), &src32[i], 4);
+                        }
+                    }
+                }
+            } else if (v_m == 2 && v_pp == 1 && (vop == 0x2D || vop == 0x2F)) { // VMASKMOVPD load (2D) / store (2F)
+                uint64_t mask[4];
+                ReadYmm(s, v_vvvv, mask);
+                const int lanes = is_256 ? 4 : 2;
+                if (vop == 0x2D) {
+                    uint64_t out[4] = {};
+                    for (int i = 0; i < lanes; ++i) {
+                        if (mask[i] & 0x8000000000000000ULL) {
+                            std::memcpy(&out[i], reinterpret_cast<const void*>(m.ea + static_cast<uint64_t>(i) * 8u), 8);
+                        }
+                    }
+                    WriteYmm(s, m.reg, out, is_256);
+                } else {
+                    uint64_t src64[4];
+                    ReadYmm(s, m.reg, src64);
+                    for (int i = 0; i < lanes; ++i) {
+                        if (mask[i] & 0x8000000000000000ULL) {
+                            std::memcpy(reinterpret_cast<void*>(m.ea + static_cast<uint64_t>(i) * 8u), &src64[i], 8);
+                        }
+                    }
+                }
+            // --- Scalar VMOVSS / VMOVSD ---
+            } else if (v_m == 1 && !is_256 && (vop == 0x10 || vop == 0x11) && (v_pp == 2 || v_pp == 3)) {
                 const int fsz = (v_pp == 2) ? 4 : 8;
                 if (vop == 0x10) {
                     uint64_t dst[2] = {0, 0};
@@ -534,32 +647,401 @@ bool RunFallback(GuestState* s, uint64_t base, uint64_t size,
                         WriteXmm(s, m.rm, dst, true);
                     }
                 }
-            } else if (v_m == 1 && v_l == 0 && (vop == 0x28 || vop == 0x10 || vop == 0x6F) && (v_pp == 0 || v_pp == 1 || v_pp == 2)) {
-                // VMOVAPS/VMOVAPD/VMOVUPS/VMOVDQA/VMOVDQU load 128-bit
-                uint64_t v[2];
-                if (m.is_mem) std::memcpy(v, reinterpret_cast<const void*>(m.ea), 16);
-                else ReadXmm(s, m.rm, v);
-                WriteXmm(s, m.reg, v, true);
-            } else if (v_m == 1 && v_l == 0 && (vop == 0x29 || vop == 0x11 || vop == 0x7F) && (v_pp == 0 || v_pp == 1 || v_pp == 2)) {
-                // VMOVAPS/VMOVAPD/VMOVUPS/VMOVDQA/VMOVDQU store 128-bit
-                uint64_t v[2];
-                ReadXmm(s, m.reg, v);
-                if (m.is_mem) std::memcpy(reinterpret_cast<void*>(m.ea), v, 16);
-                else WriteXmm(s, m.rm, v, true);
-            } else if (v_m == 1 && (vop == 0x57 || vop == 0xEF)) { // VXORPS/VXORPD/VPXOR
-                uint64_t a[2], b[2], r[2];
-                ReadXmm(s, v_vvvv, a);
-                if (m.is_mem) std::memcpy(b, reinterpret_cast<const void*>(m.ea), 16);
-                else ReadXmm(s, m.rm, b);
-                r[0] = a[0] ^ b[0]; r[1] = a[1] ^ b[1];
-                WriteXmm(s, m.reg, r, true);
-            } else if (v_m == 1 && v_pp == 1 && vop == 0x6E) { // VMOVD/VMOVQ xmm, r/m
+            // --- 128/256-bit Vector Moves (VMOVUPS/VMOVAPS/VMOVUPD/VMOVAPD/VMOVDQA/VMOVDQU/VMOVSLDUP/VMOVSHDUP) ---
+            } else if (v_m == 1 && (vop == 0x28 || vop == 0x10 || vop == 0x6F) && (v_pp == 0 || v_pp == 1 || v_pp == 2 || v_pp == 3)) {
+                uint64_t v[4];
+                ReadYmmMem(s, m, is_256, v);
+                WriteYmm(s, m.reg, v, is_256);
+            } else if (v_m == 1 && (vop == 0x29 || vop == 0x11 || vop == 0x7F || vop == 0x2B || vop == 0xE7)) {
+                uint64_t v[4];
+                ReadYmm(s, m.reg, v);
+                if (m.is_mem) std::memcpy(reinterpret_cast<void*>(m.ea), v, is_256 ? 32u : 16u);
+                else WriteYmm(s, m.rm, v, is_256);
+            } else if (v_m == 1 && vop == 0x12 && v_pp == 2) { // VMOVSLDUP
+                uint64_t src[4]; ReadYmmMem(s, m, is_256, src);
+                uint32_t a[8], r[8] = {}; std::memcpy(a, src, 32);
+                int lanes = is_256 ? 8 : 4;
+                for (int i = 0; i < lanes; i += 2) { r[i] = a[i]; r[i + 1] = a[i]; }
+                uint64_t out[4]; std::memcpy(out, r, 32);
+                WriteYmm(s, m.reg, out, is_256);
+            } else if (v_m == 1 && vop == 0x16 && v_pp == 2) { // VMOVSHDUP
+                uint64_t src[4]; ReadYmmMem(s, m, is_256, src);
+                uint32_t a[8], r[8] = {}; std::memcpy(a, src, 32);
+                int lanes = is_256 ? 8 : 4;
+                for (int i = 0; i < lanes; i += 2) { r[i] = a[i + 1]; r[i + 1] = a[i + 1]; }
+                uint64_t out[4]; std::memcpy(out, r, 32);
+                WriteYmm(s, m.reg, out, is_256);
+            // --- Bitwise Vector (VXORPS/PD/VPXOR, VANDPS/PD/VPAND, VORPS/PD/VPOR, VANDNPS/PD/VPANDN) ---
+            } else if (v_m == 1 && (vop == 0x57 || vop == 0xEF || vop == 0x54 || vop == 0xDB ||
+                                    vop == 0x56 || vop == 0xEB || vop == 0x55 || vop == 0xDF)) {
+                uint64_t a[4], b[4], r[4] = {};
+                ReadYmm(s, v_vvvv, a);
+                ReadYmmMem(s, m, is_256, b);
+                int q = is_256 ? 4 : 2;
+                for (int i = 0; i < q; ++i) {
+                    if (vop == 0x57 || vop == 0xEF) r[i] = a[i] ^ b[i];
+                    else if (vop == 0x54 || vop == 0xDB) r[i] = a[i] & b[i];
+                    else if (vop == 0x56 || vop == 0xEB) r[i] = a[i] | b[i];
+                    else r[i] = (~a[i]) & b[i];
+                }
+                WriteYmm(s, m.reg, r, is_256);
+            // --- VMOVD / VMOVQ ---
+            } else if (v_m == 1 && v_pp == 1 && vop == 0x6E) {
                 uint64_t v[2] = {ReadRM(s, m, vsz, true), 0};
                 WriteXmm(s, m.reg, v, true);
-            } else if (v_m == 1 && v_pp == 1 && vop == 0x7E) { // VMOVD/VMOVQ r/m, xmm
-                uint64_t v[2];
-                ReadXmm(s, m.reg, v);
+            } else if (v_m == 1 && v_pp == 1 && vop == 0x7E) {
+                uint64_t v[2]; ReadXmm(s, m.reg, v);
                 WriteRM(s, m, vsz, v[0], true);
+            } else if (v_m == 1 && v_pp == 2 && vop == 0x7E) { // VMOVQ xmm, xmm/m64
+                uint64_t v[2] = {0, 0};
+                if (m.is_mem) v[0] = ReadMem(m.ea, 8);
+                else { uint64_t t[2]; ReadXmm(s, m.rm, t); v[0] = t[0]; }
+                WriteXmm(s, m.reg, v, true);
+            } else if (v_m == 1 && v_pp == 1 && vop == 0xD6) { // VMOVQ xmm/m64, xmm
+                uint64_t v[2]; ReadXmm(s, m.reg, v);
+                if (m.is_mem) WriteMem(m.ea, 8, v[0]);
+                else { uint64_t z[2] = {v[0], 0}; WriteXmm(s, m.rm, z, true); }
+            // --- Floating-Point Arithmetic (VADD/VSUB/VMUL/VDIV/VMIN/VMAX/VSQRT/VRSQRT/VRCP PS/PD/SS/SD) ---
+            } else if (v_m == 1 && (vop == 0x58 || vop == 0x5C || vop == 0x59 || vop == 0x5E ||
+                                    vop == 0x5D || vop == 0x5F || vop == 0x51 || vop == 0x52 || vop == 0x53)) {
+                uint64_t a[4], b[4], out[4] = {};
+                ReadYmm(s, v_vvvv, a);
+                if (v_pp == 2) { // SS
+                    float fa, fb, fr = 0;
+                    uint32_t a32 = static_cast<uint32_t>(a[0]);
+                    uint32_t b32 = m.is_mem ? static_cast<uint32_t>(ReadMem(m.ea, 4)) : static_cast<uint32_t>(s->xmm.sse.data[m.rm][0]);
+                    std::memcpy(&fa, &a32, 4); std::memcpy(&fb, &b32, 4);
+                    if (vop == 0x58) fr = fa + fb;
+                    else if (vop == 0x5C) fr = fa - fb;
+                    else if (vop == 0x59) fr = fa * fb;
+                    else if (vop == 0x5E) fr = fa / fb;
+                    else if (vop == 0x5D) fr = (fa < fb) ? fa : fb;
+                    else if (vop == 0x5F) fr = (fa > fb) ? fa : fb;
+                    else if (vop == 0x51) fr = std::sqrt(fb);
+                    else if (vop == 0x52) fr = 1.0f / std::sqrt(fb);
+                    else fr = 1.0f / fb;
+                    uint32_t r32 = 0; std::memcpy(&r32, &fr, 4);
+                    out[0] = (a[0] & 0xFFFFFFFF00000000ULL) | r32;
+                    out[1] = a[1];
+                    WriteYmm(s, m.reg, out, false);
+                } else if (v_pp == 3) { // SD
+                    double da, db, dr = 0;
+                    uint64_t b64 = m.is_mem ? ReadMem(m.ea, 8) : s->xmm.sse.data[m.rm][0];
+                    std::memcpy(&da, &a[0], 8); std::memcpy(&db, &b64, 8);
+                    if (vop == 0x58) dr = da + db;
+                    else if (vop == 0x5C) dr = da - db;
+                    else if (vop == 0x59) dr = da * db;
+                    else if (vop == 0x5E) dr = da / db;
+                    else if (vop == 0x5D) dr = (da < db) ? da : db;
+                    else if (vop == 0x5F) dr = (da > db) ? da : db;
+                    else if (vop == 0x51) dr = std::sqrt(db);
+                    else return bail();
+                    std::memcpy(&out[0], &dr, 8);
+                    out[1] = a[1];
+                    WriteYmm(s, m.reg, out, false);
+                } else if (v_pp == 0) { // PS (4 or 8 floats)
+                    ReadYmmMem(s, m, is_256, b);
+                    float fa[8], fb[8], fr[8] = {};
+                    std::memcpy(fa, a, 32); std::memcpy(fb, b, 32);
+                    int lanes = is_256 ? 8 : 4;
+                    for (int i = 0; i < lanes; ++i) {
+                        if (vop == 0x58) fr[i] = fa[i] + fb[i];
+                        else if (vop == 0x5C) fr[i] = fa[i] - fb[i];
+                        else if (vop == 0x59) fr[i] = fa[i] * fb[i];
+                        else if (vop == 0x5E) fr[i] = fa[i] / fb[i];
+                        else if (vop == 0x5D) fr[i] = (fa[i] < fb[i]) ? fa[i] : fb[i];
+                        else if (vop == 0x5F) fr[i] = (fa[i] > fb[i]) ? fa[i] : fb[i];
+                        else if (vop == 0x51) fr[i] = std::sqrt(fb[i]);
+                        else if (vop == 0x52) fr[i] = 1.0f / std::sqrt(fb[i]);
+                        else fr[i] = 1.0f / fb[i];
+                    }
+                    std::memcpy(out, fr, 32);
+                    WriteYmm(s, m.reg, out, is_256);
+                } else { // PD (2 or 4 doubles)
+                    ReadYmmMem(s, m, is_256, b);
+                    double da[4], db[4], dr[4] = {};
+                    std::memcpy(da, a, 32); std::memcpy(db, b, 32);
+                    int lanes = is_256 ? 4 : 2;
+                    for (int i = 0; i < lanes; ++i) {
+                        if (vop == 0x58) dr[i] = da[i] + db[i];
+                        else if (vop == 0x5C) dr[i] = da[i] - db[i];
+                        else if (vop == 0x59) dr[i] = da[i] * db[i];
+                        else if (vop == 0x5E) dr[i] = da[i] / db[i];
+                        else if (vop == 0x5D) dr[i] = (da[i] < db[i]) ? da[i] : db[i];
+                        else if (vop == 0x5F) dr[i] = (da[i] > db[i]) ? da[i] : db[i];
+                        else if (vop == 0x51) dr[i] = std::sqrt(db[i]);
+                        else return bail();
+                    }
+                    std::memcpy(out, dr, 32);
+                    WriteYmm(s, m.reg, out, is_256);
+                }
+            // --- VBROADCASTSS / VBROADCASTSD / VBROADCASTF128 ---
+            } else if (v_m == 2 && v_pp == 1 && (vop == 0x18 || vop == 0x19 || vop == 0x1A)) {
+                uint64_t out[4] = {};
+                if (vop == 0x18) { // VBROADCASTSS
+                    uint32_t val = m.is_mem ? static_cast<uint32_t>(ReadMem(m.ea, 4)) : static_cast<uint32_t>(s->xmm.sse.data[m.rm][0]);
+                    uint32_t r[8]; for (int i = 0; i < 8; ++i) r[i] = val;
+                    std::memcpy(out, r, 32);
+                } else if (vop == 0x19) { // VBROADCASTSD
+                    uint64_t val = m.is_mem ? ReadMem(m.ea, 8) : s->xmm.sse.data[m.rm][0];
+                    for (int i = 0; i < 4; ++i) out[i] = val;
+                } else { // VBROADCASTF128
+                    uint64_t lo[2]; std::memcpy(lo, reinterpret_cast<const void*>(m.ea), 16);
+                    out[0] = lo[0]; out[1] = lo[1]; out[2] = lo[0]; out[3] = lo[1];
+                }
+                WriteYmm(s, m.reg, out, is_256);
+            // --- VCMPPS ---
+            } else if (v_m == 1 && v_pp == 0 && vop == 0xC2) {
+                if (IsRipRel(m)) m.ea += 1;
+                uint8_t imm = static_cast<uint8_t>(ReadImm(p, 1));
+                uint64_t a[4], b[4], out[4] = {};
+                ReadYmm(s, v_vvvv, a); ReadYmmMem(s, m, is_256, b);
+                float fa[8], fb[8]; uint32_t r[8] = {};
+                std::memcpy(fa, a, 32); std::memcpy(fb, b, 32);
+                int lanes = is_256 ? 8 : 4;
+                for (int i = 0; i < lanes; ++i) r[i] = CmpFloat(fa[i], fb[i], imm) ? 0xFFFFFFFFu : 0u;
+                std::memcpy(out, r, 32);
+                WriteYmm(s, m.reg, out, is_256);
+            // --- VSHUFPS ---
+            } else if (v_m == 1 && v_pp == 0 && vop == 0xC6) {
+                if (IsRipRel(m)) m.ea += 1;
+                uint8_t imm = static_cast<uint8_t>(ReadImm(p, 1));
+                uint64_t a[4], b[4], out[4] = {};
+                ReadYmm(s, v_vvvv, a); ReadYmmMem(s, m, is_256, b);
+                uint32_t fa[8], fb[8], r[8] = {};
+                std::memcpy(fa, a, 32); std::memcpy(fb, b, 32);
+                int blocks = is_256 ? 2 : 1;
+                for (int blk = 0; blk < blocks; ++blk) {
+                    int base_i = blk * 4;
+                    r[base_i + 0] = fa[base_i + (imm & 3u)];
+                    r[base_i + 1] = fa[base_i + ((imm >> 2) & 3u)];
+                    r[base_i + 2] = fb[base_i + ((imm >> 4) & 3u)];
+                    r[base_i + 3] = fb[base_i + ((imm >> 6) & 3u)];
+                }
+                std::memcpy(out, r, 32);
+                WriteYmm(s, m.reg, out, is_256);
+            // --- VUNPCKLPS (0x14) / VUNPCKHPS (0x15) ---
+            } else if (v_m == 1 && v_pp == 0 && (vop == 0x14 || vop == 0x15)) {
+                uint64_t a[4], b[4], out[4] = {};
+                ReadYmm(s, v_vvvv, a); ReadYmmMem(s, m, is_256, b);
+                uint32_t fa[8], fb[8], r[8] = {};
+                std::memcpy(fa, a, 32); std::memcpy(fb, b, 32);
+                int blocks = is_256 ? 2 : 1;
+                int off_i = (vop == 0x14) ? 0 : 2;
+                for (int blk = 0; blk < blocks; ++blk) {
+                    int bi = blk * 4;
+                    r[bi + 0] = fa[bi + off_i + 0]; r[bi + 1] = fb[bi + off_i + 0];
+                    r[bi + 2] = fa[bi + off_i + 1]; r[bi + 3] = fb[bi + off_i + 1];
+                }
+                std::memcpy(out, r, 32);
+                WriteYmm(s, m.reg, out, is_256);
+            // --- VPERMILPS imm8 (0F3A 0x04) / VPERM2F128 (0F3A 0x06) / VINSERTF128 (0F3A 0x18) / VEXTRACTF128 (0F3A 0x19) ---
+            } else if (v_m == 3 && v_pp == 1 && vop == 0x04) { // VPERMILPS imm8
+                if (IsRipRel(m)) m.ea += 1;
+                uint8_t imm = static_cast<uint8_t>(ReadImm(p, 1));
+                uint64_t b[4], out[4] = {};
+                ReadYmmMem(s, m, is_256, b);
+                uint32_t fb[8], r[8] = {}; std::memcpy(fb, b, 32);
+                int blocks = is_256 ? 2 : 1;
+                for (int blk = 0; blk < blocks; ++blk) {
+                    int bi = blk * 4;
+                    for (int j = 0; j < 4; ++j) r[bi + j] = fb[bi + ((imm >> (j * 2)) & 3u)];
+                }
+                std::memcpy(out, r, 32);
+                WriteYmm(s, m.reg, out, is_256);
+            } else if (v_m == 3 && v_pp == 1 && vop == 0x18) { // VINSERTF128
+                if (IsRipRel(m)) m.ea += 1;
+                uint8_t imm = static_cast<uint8_t>(ReadImm(p, 1)) & 1u;
+                uint64_t a[4], b[2];
+                ReadYmm(s, v_vvvv, a);
+                if (m.is_mem) std::memcpy(b, reinterpret_cast<const void*>(m.ea), 16);
+                else ReadXmm(s, m.rm, b);
+                a[imm * 2 + 0] = b[0]; a[imm * 2 + 1] = b[1];
+                WriteYmm(s, m.reg, a, true);
+            } else if (v_m == 3 && v_pp == 1 && vop == 0x19) { // VEXTRACTF128
+                if (IsRipRel(m)) m.ea += 1;
+                uint8_t imm = static_cast<uint8_t>(ReadImm(p, 1)) & 1u;
+                uint64_t a[4]; ReadYmm(s, m.reg, a);
+                uint64_t lo[2] = {a[imm * 2 + 0], a[imm * 2 + 1]};
+                if (m.is_mem) std::memcpy(reinterpret_cast<void*>(m.ea), lo, 16);
+                else WriteXmm(s, m.rm, lo, true);
+            } else if (v_m == 3 && v_pp == 1 && vop == 0x4A) { // VBLENDVPS
+                if (IsRipRel(m)) m.ea += 1;
+                uint8_t imm = static_cast<uint8_t>(ReadImm(p, 1));
+                unsigned mask_reg = (imm >> 4) & 0xFu;
+                uint64_t a[4], b[4], mk[4], out[4] = {};
+                ReadYmm(s, v_vvvv, a); ReadYmmMem(s, m, is_256, b); ReadYmm(s, mask_reg, mk);
+                uint32_t fa[8], fb[8], fm[8], r[8] = {};
+                std::memcpy(fa, a, 32); std::memcpy(fb, b, 32); std::memcpy(fm, mk, 32);
+                int lanes = is_256 ? 8 : 4;
+                for (int i = 0; i < lanes; ++i) r[i] = (fm[i] & 0x80000000u) ? fb[i] : fa[i];
+                std::memcpy(out, r, 32);
+                WriteYmm(s, m.reg, out, is_256);
+            } else if (v_m == 3 && v_pp == 1 && vop == 0x0C) { // VBLENDPS imm8
+                if (IsRipRel(m)) m.ea += 1;
+                uint8_t imm = static_cast<uint8_t>(ReadImm(p, 1));
+                uint64_t a[4], b[4], out[4] = {};
+                ReadYmm(s, v_vvvv, a); ReadYmmMem(s, m, is_256, b);
+                uint32_t fa[8], fb[8], r[8] = {};
+                std::memcpy(fa, a, 32); std::memcpy(fb, b, 32);
+                int lanes = is_256 ? 8 : 4;
+                for (int i = 0; i < lanes; ++i) r[i] = ((imm >> i) & 1u) ? fb[i] : fa[i];
+                std::memcpy(out, r, 32);
+                WriteYmm(s, m.reg, out, is_256);
+            // --- VUCOMISS / VUCOMISD / VCOMISS / VCOMISD ---
+            } else if (v_m == 1 && (vop == 0x2E || vop == 0x2F) && (v_pp == 0 || v_pp == 1)) {
+                uint64_t a[2]; ReadXmm(s, m.reg, a);
+                uint64_t b = m.is_mem ? ReadMem(m.ea, v_pp ? 8 : 4) : s->xmm.sse.data[m.rm][0];
+                f.of = f.af = f.sf = false;
+                if (v_pp == 1) {
+                    double da, db; std::memcpy(&da, &a[0], 8); std::memcpy(&db, &b, 8);
+                    if (std::isnan(da) || std::isnan(db)) { f.zf = f.pf = f.cf = true; }
+                    else { f.pf = false; f.zf = (da == db); f.cf = (da < db); }
+                } else {
+                    float fa, fb; uint32_t a32 = static_cast<uint32_t>(a[0]), b32 = static_cast<uint32_t>(b);
+                    std::memcpy(&fa, &a32, 4); std::memcpy(&fb, &b32, 4);
+                    if (std::isnan(fa) || std::isnan(fb)) { f.zf = f.pf = f.cf = true; }
+                    else { f.pf = false; f.zf = (fa == fb); f.cf = (fa < fb); }
+                }
+            // --- VFMADD132/213/231 PS/SS & VFMSUB/VFNMADD/VFNMSUB (0F38 0x98..0xBF, v_pp=1, v_w=0) ---
+            } else if (v_m == 2 && v_pp == 1 && v_w == 0 && (vop >= 0x98 && vop <= 0xBF)) {
+                uint8_t kind = (vop >> 4) & 3u; // 1=132 (0x9x), 2=213 (0xAx), 3=231 (0xBx)
+                uint8_t sub = vop & 0xFu;
+                bool is_scalar = (sub & 1u) != 0;
+                uint64_t d[4], v[4], mval[4], out[4] = {};
+                ReadYmm(s, m.reg, d);
+                ReadYmm(s, v_vvvv, v);
+                if (is_scalar) {
+                    mval[0] = m.is_mem ? ReadMem(m.ea, 4) : s->xmm.sse.data[m.rm][0];
+                } else {
+                    ReadYmmMem(s, m, is_256, mval);
+                }
+                float fd[8], fv[8], fm[8], fr[8] = {};
+                std::memcpy(fd, d, 32); std::memcpy(fv, v, 32); std::memcpy(fm, mval, 32);
+                int lanes = is_scalar ? 1 : (is_256 ? 8 : 4);
+                for (int i = 0; i < lanes; ++i) {
+                    float x = 0, y = 0, z = 0;
+                    if (kind == 1) { x = fd[i]; y = fm[i]; z = fv[i]; }      // 132
+                    else if (kind == 2) { x = fv[i]; y = fd[i]; z = fm[i]; } // 213
+                    else { x = fv[i]; y = fm[i]; z = fd[i]; }                // 231
+                    uint8_t op_base = sub & 0xEu;
+                    if (op_base == 0x8) fr[i] = x * y + z;       // FMADD
+                    else if (op_base == 0xA) fr[i] = x * y - z;  // FMSUB
+                    else if (op_base == 0xC) fr[i] = -(x * y) + z; // FNMADD
+                    else if (op_base == 0xE) fr[i] = -(x * y) - z; // FNMSUB
+                    else return bail();
+                }
+                if (is_scalar) {
+                    uint32_t r32 = 0; std::memcpy(&r32, &fr[0], 4);
+                    out[0] = (d[0] & 0xFFFFFFFF00000000ULL) | r32;
+                    out[1] = d[1];
+                    WriteYmm(s, m.reg, out, false);
+                } else {
+                    std::memcpy(out, fr, 32);
+                    WriteYmm(s, m.reg, out, is_256);
+                }
+            // --- Integer SIMD (VPADDD/VPSUBD/VPCMPEQD/VPCMPGTD/VPSHUFD/VPMULLD/VPSLLD/VPSRLD/VPSRAD) ---
+            } else if (v_m == 1 && v_pp == 1 && (vop == 0xFE || vop == 0xFA || vop == 0x76 || vop == 0x66)) {
+                uint64_t a[4], b[4], out[4] = {};
+                ReadYmm(s, v_vvvv, a); ReadYmmMem(s, m, is_256, b);
+                int32_t ia[8], ib[8], ir[8] = {};
+                std::memcpy(ia, a, 32); std::memcpy(ib, b, 32);
+                int lanes = is_256 ? 8 : 4;
+                for (int i = 0; i < lanes; ++i) {
+                    if (vop == 0xFE) ir[i] = ia[i] + ib[i];
+                    else if (vop == 0xFA) ir[i] = ia[i] - ib[i];
+                    else if (vop == 0x76) ir[i] = (ia[i] == ib[i]) ? -1 : 0;
+                    else ir[i] = (ia[i] > ib[i]) ? -1 : 0;
+                }
+                std::memcpy(out, ir, 32);
+                WriteYmm(s, m.reg, out, is_256);
+            } else if (v_m == 1 && v_pp == 1 && vop == 0x70) { // VPSHUFD
+                if (IsRipRel(m)) m.ea += 1;
+                uint8_t imm = static_cast<uint8_t>(ReadImm(p, 1));
+                uint64_t b[4], out[4] = {};
+                ReadYmmMem(s, m, is_256, b);
+                uint32_t ib[8], ir[8] = {}; std::memcpy(ib, b, 32);
+                int blocks = is_256 ? 2 : 1;
+                for (int blk = 0; blk < blocks; ++blk) {
+                    int bi = blk * 4;
+                    for (int j = 0; j < 4; ++j) ir[bi + j] = ib[bi + ((imm >> (j * 2)) & 3u)];
+                }
+                std::memcpy(out, ir, 32);
+                WriteYmm(s, m.reg, out, is_256);
+            } else if (v_m == 1 && v_pp == 1 && vop == 0x72) { // VPSRLD (/2), VPSRAD (/4), VPSLLD (/6) imm8
+                uint8_t imm = static_cast<uint8_t>(ReadImm(p, 1));
+                uint64_t b[4], out[4] = {};
+                ReadYmm(s, m.rm, b);
+                uint32_t ub[8], ur[8] = {}; int32_t sb[8];
+                std::memcpy(ub, b, 32); std::memcpy(sb, b, 32);
+                int lanes = is_256 ? 8 : 4;
+                uint8_t sub = m.reg & 7u;
+                for (int i = 0; i < lanes; ++i) {
+                    if (sub == 2) ur[i] = (imm >= 32) ? 0u : (ub[i] >> imm);
+                    else if (sub == 4) ur[i] = static_cast<uint32_t>((imm >= 32) ? (sb[i] < 0 ? -1 : 0) : (sb[i] >> imm));
+                    else if (sub == 6) ur[i] = (imm >= 32) ? 0u : (ub[i] << imm);
+                    else return bail();
+                }
+                std::memcpy(out, ur, 32);
+                WriteYmm(s, v_vvvv, out, is_256);
+            } else if (v_m == 1 && v_pp == 0 && vop == 0x5B) { // VCVTDQ2PS
+                uint64_t b[4], out[4] = {};
+                ReadYmmMem(s, m, is_256, b);
+                int32_t ib[8]; float fr[8] = {};
+                std::memcpy(ib, b, 32);
+                int lanes = is_256 ? 8 : 4;
+                for (int i = 0; i < lanes; ++i) fr[i] = static_cast<float>(ib[i]);
+                std::memcpy(out, fr, 32);
+                WriteYmm(s, m.reg, out, is_256);
+            } else if (v_m == 1 && (v_pp == 1 || v_pp == 2) && vop == 0x5B) { // VCVTPS2DQ / VCVTTPS2DQ
+                uint64_t b[4], out[4] = {};
+                ReadYmmMem(s, m, is_256, b);
+                float fb[8]; int32_t ir[8] = {};
+                std::memcpy(fb, b, 32);
+                int lanes = is_256 ? 8 : 4;
+                for (int i = 0; i < lanes; ++i) ir[i] = (v_pp == 2) ? static_cast<int32_t>(fb[i]) : static_cast<int32_t>(std::nearbyint(fb[i]));
+                std::memcpy(out, ir, 32);
+                WriteYmm(s, m.reg, out, is_256);
+            } else if (v_m == 1 && (v_pp == 2 || v_pp == 3) && vop == 0x2A) { // VCVTSI2SS / VCVTSI2SD
+                uint64_t a[2]; ReadXmm(s, v_vvvv, a);
+                int64_t iv = SignExt(ReadRM(s, m, vsz, true), vsz);
+                if (v_pp == 2) {
+                    float fr = static_cast<float>(iv); uint32_t r32 = 0; std::memcpy(&r32, &fr, 4);
+                    a[0] = (a[0] & 0xFFFFFFFF00000000ULL) | r32;
+                } else {
+                    double dr = static_cast<double>(iv); std::memcpy(&a[0], &dr, 8);
+                }
+                WriteXmm(s, m.reg, a, true);
+            } else if (v_m == 1 && (v_pp == 2 || v_pp == 3) && (vop == 0x2C || vop == 0x2D)) { // VCVTTSS2SI / VCVTSD2SI
+                uint64_t b = m.is_mem ? ReadMem(m.ea, (v_pp == 2) ? 4 : 8) : s->xmm.sse.data[m.rm][0];
+                int64_t res = 0;
+                if (v_pp == 2) {
+                    float fb; uint32_t b32 = static_cast<uint32_t>(b); std::memcpy(&fb, &b32, 4);
+                    res = (vop == 0x2C) ? static_cast<int64_t>(fb) : static_cast<int64_t>(std::nearbyint(fb));
+                } else {
+                    double db; std::memcpy(&db, &b, 8);
+                    res = (vop == 0x2C) ? static_cast<int64_t>(db) : static_cast<int64_t>(std::nearbyint(db));
+                }
+                WriteReg(s, m.reg, vsz, static_cast<uint64_t>(res), true);
+            } else if (v_m == 1 && (v_pp == 2 || v_pp == 3) && vop == 0x5A) { // VCVTSS2SD / VCVTSD2SS
+                uint64_t a[2]; ReadXmm(s, v_vvvv, a);
+                uint64_t b = m.is_mem ? ReadMem(m.ea, (v_pp == 2) ? 4 : 8) : s->xmm.sse.data[m.rm][0];
+                if (v_pp == 2) {
+                    float fb; uint32_t b32 = static_cast<uint32_t>(b); std::memcpy(&fb, &b32, 4);
+                    double dr = static_cast<double>(fb); std::memcpy(&a[0], &dr, 8);
+                } else {
+                    double db; std::memcpy(&db, &b, 8);
+                    float fr = static_cast<float>(db); uint32_t r32 = 0; std::memcpy(&r32, &fr, 4);
+                    a[0] = (a[0] & 0xFFFFFFFF00000000ULL) | r32;
+                }
+                WriteXmm(s, m.reg, a, true);
+            } else if (v_m == 1 && v_pp == 0 && vop == 0x50) { // VMOVMSKPS
+                uint64_t b[4]; ReadYmm(s, m.rm, b);
+                uint32_t fb[8]; std::memcpy(fb, b, 32);
+                uint32_t msk = 0;
+                int lanes = is_256 ? 8 : 4;
+                for (int i = 0; i < lanes; ++i) if (fb[i] & 0x80000000u) msk |= (1u << i);
+                WriteReg(s, m.reg, 4, msk, true);
             } else {
                 return bail();
             }
