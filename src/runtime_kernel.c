@@ -306,7 +306,7 @@ static ABI int32_t posix_key_set(uint32_t k,void *v) { int32_t r=key_set(k,v); r
 static ABI int32_t kernel_noop_ok(void *p) { (void)p; return 0; }
 static ABI void *kernel_ret_null(void) { return NULL; }
 static ABI int32_t kernel_ret_zero(void) { return 0; }
-static ABI int32_t kernel_is_neo_mode(void) { return 1; }
+static ABI int32_t kernel_is_neo_mode(void) { return 0; }
 static ABI int32_t kernel_compiled_sdk(uint32_t *ver) { if (ver) *ver = 0x05508001u; return 0; }
 static ABI int32_t kernel_getargc(void) { return 1; }
 static ABI char **kernel_getargv(void) { static char arg0[] = "eboot.bin"; static char *argv[] = {arg0, NULL}; return argv; }

@@ -448,6 +448,21 @@ static void fault(int sig, siginfo_t *info, void *context) {
     else
         snprintf(line, sizeof(line), "Fault (signal %d) at RIP %p, address %p\n", sig, (void *)rip, info->si_addr);
     { ssize_t written_=write(2, line, strlen(line)); (void)written_; }
+    if (in_guest == GUEST_CPU_IN_GUEST && regs.rsp > 0x10000) {
+        char stk[512];
+        int off = snprintf(stk, sizeof(stk), "Guest stack:");
+        const uint64_t *sp = (const uint64_t *)(uintptr_t)regs.rsp;
+        int found = 0;
+        for (int i = 0; i < 96 && found < 12 && off < (int)sizeof(stk) - 20; ++i) {
+            uint64_t v = sp[i];
+            if (v >= (uintptr_t)image && v < (uintptr_t)image + 0x4300000ull) {
+                off += snprintf(stk + off, sizeof(stk) - (size_t)off, " +0x%lx", (unsigned long)(v - (uintptr_t)image));
+                ++found;
+            }
+        }
+        off += snprintf(stk + off, sizeof(stk) - (size_t)off, "\n");
+        { ssize_t w_ = write(2, stk, (size_t)off); (void)w_; }
+    }
     /* The game's own deliberate crash after a panic (a store to address 0 once DL_PANIC has printed its message): say so, with the message. */
     if (sig == SIGSEGV && info->si_addr == NULL) {
         char text[1024];
