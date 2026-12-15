@@ -23,6 +23,12 @@
 
 A port of Bloodborne (PS4, **v1.09**), not an emulator. Experimental. You need your own copy of the game.
 
+> **New in 2.4.2: Infinite Health for you only, a log for black screens, and Turnip Gen8 V39 Patched.** With the Infinite Health cheat on, hostile human NPCs and hunters (Father Gascoigne, Henryk) can be defeated again: only your HP is refilled. If the game shows no picture 90 seconds after it starts, the log now records where each of its threads is, so a black screen can be reported with Menu → Report a problem. The bundled Adreno driver is now StevenMXZ's Turnip Gen8 V39 Patched (installed on the first start). No native code rebuild is needed. Updates in place from 2.4.1.
+
+> **New in 2.4.1: less CPU work, a cooler phone.** Pages the game rewrites every frame stay writable instead of trapping each write (on the AYN Thor about 8% less CPU time for the game at the same frame rate), the GPU library is built with link-time optimization, and pixel shaders let the driver fuse arithmetic. Updates in place from 2.4.0.
+
+> **New in 2.4.0: fewer shader stutters and faster starts.** The GPU driver's compiled pipelines are kept between sessions, the pipelines you used last time are prepared on several threads before the game starts (the rest in the background), and on Qualcomm's own driver the GPU clock no longer drops between frames while the phone is cool. The game now pauses only when it is not on screen: touching the Thor's second screen no longer pauses it. Updates in place from 2.3.0.
+
 > **New in 2.3.0: Bloodframe 2.0 with MAKO-FG, and a new signing key.** Bloodframe can now run MAKO-FG, a frame generation model included with the app that needs no `Lossless.dll` (Menu → Bloodframe → Model). The bundled Adreno driver is now Turnip Gen8 V39. **2.3.0 is signed with a new key: uninstall the old app and install this one** (back up your saves first with Menu → Back up saves); see the release notes.
 
 > **New in 2.1.0 (Beta 1): the app builds the game's native code on the phone.** Since 2.0.0 the game runs as native ARM64 code made from **your own game files**. Until now that needed a PC. Now the app does it itself: when the native code is missing, the app asks, and a few minutes later the game starts. Building on a PC with the free [Bloodborne Android Rebuild Tool](https://github.com/ducvd89/Bloodborne-android-rebuild-tool) still works.
@@ -161,7 +167,7 @@ On **Automatic** the app uses its bundled driver for your GPU:
 
 | GPU | Driver |
 |---|---|
-| Adreno 6xx / 7xx / 8xx | Turnip Gen8 V39 by StevenMXZ |
+| Adreno 6xx / 7xx / 8xx | Turnip Gen8 V39 Patched by StevenMXZ |
 | Mali G610+ (Android 15+) | PanVK V3.2, **testing only** |
 
 The phone's own Adreno driver does not run the game yet (black screen). You can also download other drivers (our Turnip 26.3.0, StevenMXZ's 26.3.0-R6 and R6 One UI) or install any adrenotools driver zip from the menu.
@@ -195,6 +201,8 @@ bash tools/android/build_release_apk.sh      # the APK
 ```
 
 The APK carries the Rebuild Tool's Android package (`libbbrecomp.so` and its files, pinned by sha256 in `tools/android/fetch_recomp_android.sh`, which the build runs).
+
+On a Mac (Apple Silicon or Intel): `bash tools/android/macos/setup.sh` once (Homebrew packages, the Android SDK and NDK, header-only libraries), then `bash tools/android/macos/build.sh` (or `deps`, `bionic`, `apk`, `release`).
 
 More in [docs/ANDROID_THOR.md](docs/ANDROID_THOR.md). The Linux PC build: [bbport's README](https://github.com/deadinside28/bloodborne_pc).
 

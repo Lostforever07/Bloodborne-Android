@@ -670,6 +670,7 @@ void VideoOutDriver::Flip(const Request& req) {
     });
     Vulkan::FrameCapture::OnFlip(req.index >= 0 ? req.port->buffer_slots[req.index].address_left
                                                 : 0);
+    BbStats::flips.fetch_add(1, std::memory_order_relaxed);
 
     // bbport: BB_FRAME_STATS=1 prints flip rate and frame time spread every 5 seconds.
     static const bool frame_stats = EmulatorSettingsImpl::Flag("BB_FRAME_STATS", false);
@@ -901,6 +902,17 @@ void VideoOutDriver::Flip(const Request& req) {
             const u32 epoch = BbStats::hot_epoch.load(), d_epochs = epoch - win_epoch; // u32 wraps
             win_epoch = epoch;
             const long long hot_pages = BbStats::hot_pages.load();
+            {
+                // bbport: what became of the window faults (RegionManager::NoteWindowFault).
+                const u64 noted = BbStats::hot_window_faults.exchange(0),
+                          short_streak = BbStats::hot_short.exchange(0),
+                          empty = BbStats::hot_empty.exchange(0);
+                std::printf("Hot pages: %.0f/s window faults noted (first of a frame), %.0f/s with a "
+                            "streak still short, %.0f/s with nothing to add (GPU-modified or hot), "
+                            "%llu promoted, %llu refused in this window\n",
+                            noted / window, short_streak / window, empty / window,
+                            (unsigned long long)d_promoted, (unsigned long long)d_refused);
+            }
             std::printf("Frame stats: %.1f FPS, worst frame %.1f ms (vblank %u Hz); "
                         "%u shader/pipeline compiles, %.1f ms; %llu recorder syncs; "
                         "%.0f write faults/s, %lld hot pages (%.1f MiB; +%llu/-%llu windows, %llu "
@@ -949,6 +961,51 @@ void VideoOutDriver::Flip(const Request& req) {
                                 ranges / window, pages / window, prepare_ms / window, done / window,
                                 skipped / window, waits / window, wait_ms / window, sleeps / window,
                                 fault_waits / window, fault_wait_ms / window);
+                }
+            }
+            {
+                // bbport: the fault path's waits by lock, and the texture cache skips.
+                double ms[BbFault::KindCount];
+                u64 n[BbFault::KindCount];
+                u64 total = 0;
+                for (unsigned k = 0; k < BbFault::KindCount; ++k) {
+                    n[k] = BbFault::kind_waits[k].exchange(0);
+                    ms[k] = BbFault::kind_wait_ns[k].exchange(0) / 1e6;
+                    total += n[k];
+                }
+                const u64 checks = BbFault::texture_checks.exchange(0),
+                          skips = BbFault::texture_skips.exchange(0);
+                if (total || checks) {
+                    std::printf("Fault path waits by lock: page manager %.0f/s (%.1f ms/s), buffer "
+                                "regions %.0f/s (%.1f ms/s), texture cache %.0f/s (%.1f ms/s), "
+                                "other %.0f/s (%.1f ms/s); texture cache skipped on %.0f/s of "
+                                "%.0f/s fault invalidations (BB_FAULT_SKIP_TEXTURES)\n",
+                                n[BbFault::KindPageManager] / window,
+                                ms[BbFault::KindPageManager] / window,
+                                n[BbFault::KindBufferRegion] / window,
+                                ms[BbFault::KindBufferRegion] / window,
+                                n[BbFault::KindTextureCache] / window,
+                                ms[BbFault::KindTextureCache] / window,
+                                n[BbFault::KindOther] / window, ms[BbFault::KindOther] / window,
+                                skips / window, checks / window);
+                }
+            }
+            if (BbFault::hold_stats) {
+                // bbport: how long the buffer cache's region locks were held, and by whom.
+                double ms[2], max_ms[2];
+                u64 n[2], over[2];
+                for (int r = 0; r < 2; ++r) {
+                    n[r] = BbFault::hold_count[r].exchange(0);
+                    ms[r] = BbFault::hold_ns[r].exchange(0) / 1e6;
+                    over[r] = BbFault::hold_long[r].exchange(0);
+                    max_ms[r] = BbFault::hold_max_ns[r].exchange(0) / 1e6;
+                }
+                if (n[0] || n[1]) {
+                    std::printf("Buffer region lock holds: GPU side %.0f/s (%.1f ms/s, %.0f/s over "
+                                "1 ms, longest %.1f ms); fault path %.0f/s (%.1f ms/s, %.0f/s over "
+                                "1 ms, longest %.1f ms) (BB_LOCK_HOLD_STATS)\n",
+                                n[0] / window, ms[0] / window, over[0] / window, max_ms[0],
+                                n[1] / window, ms[1] / window, over[1] / window, max_ms[1]);
                 }
             }
             Vulkan::Breadcrumbs::PrintProgress();

@@ -207,6 +207,11 @@ public:
         return dynamic_state_3 && dynamic_state_3_features.extendedDynamicState3ColorWriteMask;
     }
 
+    /// bbport: VK_EXT_graphics_pipeline_library enabled (BB_GPL=1, vk_gpl.h).
+    bool IsGraphicsPipelineLibrarySupported() const {
+        return graphics_pipeline_library;
+    }
+
     /// Returns true when VK_EXT_vertex_input_dynamic_state is supported.
     bool IsVertexInputDynamicState() const {
         return vertex_input_dynamic_state;
@@ -413,6 +418,16 @@ public:
     }
 
     /// Returns the minimum required alignment for storage buffers
+    /// bbport: uniform blocks with std430 strides (VK_KHR_uniform_buffer_standard_layout, enabled
+    /// where supported).
+    bool IsUniformBufferStandardLayoutSupported() const {
+        return vk12_features.uniformBufferStandardLayout;
+    }
+
+    vk::DeviceSize MaxUniformBufferRange() const {
+        return properties.limits.maxUniformBufferRange;
+    }
+
     vk::DeviceSize StorageMinAlignment() const {
         return properties.limits.minStorageBufferOffsetAlignment;
     }
@@ -612,6 +627,7 @@ private:
     bool dynamic_state_3{};
     bool depth_range_unrestricted{};
     bool vertex_input_dynamic_state{};
+    bool graphics_pipeline_library{}; // bbport: BB_GPL=1
     bool list_restart{};
     bool provoking_vertex{};
     bool shader_stencil_export{};

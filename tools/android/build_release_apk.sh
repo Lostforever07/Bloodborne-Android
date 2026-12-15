@@ -9,10 +9,12 @@
 # the in-app update checker reads as the manifest version (text after the leading number is ignored: never a downgrade offer), same versionCode.
 set -euo pipefail
 cd -- "$(dirname -- "$0")/../.."
+. tools/android/host.sh
 version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' tools/android/frontend/AndroidManifest.xml)
 if [[ ${BB_TEST_BUILD:-0} == 1 ]]; then
     version=$version-test.$(git rev-parse --short=7 HEAD)
     export BB_VERSION_NAME=$version
+    export BB_DEBUGGABLE=1 # adb shell run-as reads its logs (build_frontend.sh)
 fi
 apk=out/release/${BB_APK_NAME:-Bloodborne-$version}.apk
 # The three GPU drivers the app carries (build_frontend.sh puts them in the APK): downloaded and checked here so a

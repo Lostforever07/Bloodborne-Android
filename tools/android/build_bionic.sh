@@ -9,6 +9,7 @@
 # libc++ in several DSOs would give each its own exception/RTTI/new state).
 set -euo pipefail
 cd -- "$(dirname -- "$0")/../.."
+. tools/android/host.sh
 out=out/bionic
 root=$PWD/.local-deps/android
 ndk=${BB_NDK:-$root/sdk/ndk/29.0.14206865}
@@ -17,9 +18,8 @@ prefix=$root/bionic-prefix
 # Header-only packages (magic_enum, robin-map, VMA, Boost) from the host build's dependencies.
 headers=${BB_ARM64_HEADERS:-$PWD/.local-deps/root/usr}
 toolchain=$ndk/build/cmake/android.toolchain.cmake
-llvm=$ndk/toolchains/llvm/prebuilt/linux-x86_64
-J=${BB_JOBS:-22}
-run() { taskset -c 2-23 nice -n 19 "$@"; }
+llvm=$(ndk_llvm "$ndk")
+J=${BB_JOBS:-$(host_jobs)}
 [[ -f $toolchain ]] || { echo "No NDK: $ndk (tools/android/build_bionic_deps.sh)" >&2; exit 1; }
 [[ -f $prefix/.done-ffmpeg ]] || { echo "No Bionic deps in $prefix (tools/android/build_bionic_deps.sh)" >&2; exit 1; }
 [[ -f $prefix/.done-openssl && -x $root/host-tools/bin/protoc && -f $prefix/share/cacert.pem ]] \
@@ -61,7 +61,10 @@ fi
 # the prefix, and the protoc that generates the shadNet protocol runs on this PC (the same version as the library).
 # BB_NET_BBSC: BBSC (seamless co-op, BB_BBSC=1 at run time) is part of the module; an old build directory has the
 # option cached as OFF.
-cmake -S gpu -B "$out/gpu" -DBB_NET=ON -DBB_NET_BBSC=ON "-DBB_HOST_PROTOC=$root/host-tools/bin/protoc" "-DBB_CPU_LIB=$PWD/$out/cpu/libbbcpu.so" >/dev/null
+# BB_ANDROID_LTO=0: without link-time optimization (ThinLTO, on by default: less CPU time per draw,
+# so less heat). An existing build directory picks the option up here.
+lto=ON; [[ ${BB_ANDROID_LTO:-1} == 0 ]] && lto=OFF
+cmake -S gpu -B "$out/gpu" -DBB_LTO=$lto -DBB_NET=ON -DBB_NET_BBSC=ON "-DBB_HOST_PROTOC=$root/host-tools/bin/protoc" "-DBB_CPU_LIB=$PWD/$out/cpu/libbbcpu.so" >/dev/null
 run ninja -C "$out/gpu" -j "$J" bbgpu bbnet20 > "$out/gpu-build.log" 2>&1 || { grep -v '^\[' "$out/gpu-build.log" | tail -40 >&2; exit 1; }
 
 # bin/ and lib/ side by side, executables find lib/ through $ORIGIN.
