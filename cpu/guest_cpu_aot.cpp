@@ -567,7 +567,7 @@ bool IsUnitEntry(uint64_t offset) {
     if (GranularEntry(s, target, t)) return;
     // Small unresolved switch-case tail-call / ret trampolines (e.g. mov esi, imm; mov edx, imm; jmp unit).
     if (tail && target >= E.base && target - E.base < E.text_end && !IsUnitEntry(target - E.base)) {
-        struct RegWrite { int reg; uint64_t val; };
+        struct RegWrite { unsigned reg; uint64_t val; };
         RegWrite writes[12];
         int nwrites = 0;
         uint64_t pc = target;
@@ -604,14 +604,14 @@ bool IsUnitEntry(uint64_t offset) {
             if (c[0] == 0xb8 || c[0] == 0xb9 || c[0] == 0xba || c[0] == 0xbe || c[0] == 0xbf) {
                 uint32_t imm = 0;
                 std::memcpy(&imm, c + 1, 4);
-                int reg = c[0] == 0xb8 ? RAX : c[0] == 0xb9 ? RCX : c[0] == 0xba ? RDX : c[0] == 0xbe ? RSI : RDI;
+                unsigned reg = c[0] == 0xb8 ? RAX : c[0] == 0xb9 ? RCX : c[0] == 0xba ? RDX : c[0] == 0xbe ? RSI : RDI;
                 writes[nwrites++] = {reg, imm};
                 pc += 5;
                 continue;
             }
             if ((c[0] == 0x31 || c[0] == 0x33) &&
                 (c[1] == 0xc0 || c[1] == 0xc9 || c[1] == 0xd2 || c[1] == 0xf6 || c[1] == 0xff)) {
-                int reg = c[1] == 0xc0 ? RAX : c[1] == 0xc9 ? RCX : c[1] == 0xd2 ? RDX : c[1] == 0xf6 ? RSI : RDI;
+                unsigned reg = c[1] == 0xc0 ? RAX : c[1] == 0xc9 ? RCX : c[1] == 0xd2 ? RDX : c[1] == 0xf6 ? RSI : RDI;
                 writes[nwrites++] = {reg, 0};
                 pc += 2;
                 continue;
