@@ -311,7 +311,14 @@ static ABI int32_t kernel_compiled_sdk(uint32_t *ver) { if (ver) *ver = 0x055080
 static ABI int32_t kernel_getargc(void) { return 1; }
 static ABI char **kernel_getargv(void) { static char arg0[] = "eboot.bin"; static char *argv[] = {arg0, NULL}; return argv; }
 
+static ABI int32_t libc_heap_trace_info(void *info) { if (info) memset(info, 0, 16); return 0; }
+static ABI void libc_cxa_finalize(void *dso) { (void)dso; }
+static ABI void *libc_gmtime_s(const int64_t *t, void *out) { if (!t || !out) return NULL; time_t tt = (time_t)*t; return gmtime_r(&tt, (struct tm *)out); }
+
 static const RuntimeExport exports[]={
+    {"sceLibcHeapGetTraceInfo",libc_heap_trace_info},
+    {"__cxa_finalize",libc_cxa_finalize}, {"gmtime_s",libc_gmtime_s},
+
     {"_sceKernelSetThreadDtors",kernel_noop_ok}, {"_sceKernelSetThreadAtexitCount",kernel_noop_ok},
     {"_sceKernelSetThreadAtexitReport",kernel_noop_ok}, {"_sceKernelRtldSetApplicationHeapAPI",kernel_noop_ok},
     {"sceKernelGetSanitizerMallocReplaceExternal",kernel_ret_null},

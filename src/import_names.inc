@@ -798,3 +798,6 @@
 {"-Ozn0F1AFRg#C#D","sceVideoOutDeleteFlipEvent"},
 {"oNOQn3knW6s#C#D","sceVideoOutDeleteVblankEvent"},
 {"IOdgHlCGU-k#C#D","sceVideoOutSubmitChangeBufferAttribute"},
+{"NWtTN10cJzE#C#D","sceLibcHeapGetTraceInfo"},
+{"H2e8t5ScQGc#E#E","__cxa_finalize"},
+{"5bBacGLyLOs#E#E","gmtime_s"},
