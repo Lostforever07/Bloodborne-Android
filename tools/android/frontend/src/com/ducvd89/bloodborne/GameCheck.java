@@ -15,9 +15,9 @@ import java.util.Map;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
-/** The game files bbport runs: Bloodborne with the 1.09 update merged in. Java port of scripts/game_check.py (no
+/** The game files bbport runs: Sekiro with the 1.06 update merged in. Java port of scripts/game_check.py (no
  *  Android classes, so it is tested on a desktop JDK). The retail releases (the US CUSA00900, the European Game of the
- *  Year edition CUSA03173, the Asian The Old Hunters Edition CUSA03023, ...) share the same 1.09 executable.
+ *  Year edition CUSA12047, the Asian The Old Hunters Edition CUSA03023, ...) share the same 1.06 executable.
  *
  *  Other versions start and then fail inside the game's code (the base game 1.00 faults at guest offset 0x20348b8):
  *  hooks and patches use the addresses of this one executable. The check compares the loaded executable image, whose
@@ -28,18 +28,18 @@ final class GameCheck {
     private GameCheck() {}
 
     static final List<String> SUPPORTED_TITLES = Collections.unmodifiableList(Arrays.asList("CUSA00900", "CUSA00207",
-        "CUSA00208", "CUSA00299", "CUSA01363", "CUSA03179", "CUSA03173", "CUSA03014", "CUSA03023"));
-    static final String SUPPORTED_VERSION = "01.09";
+        "CUSA00208", "CUSA00299", "CUSA01363", "CUSA03179", "CUSA12047", "CUSA03014", "CUSA03023"));
+    static final String SUPPORTED_VERSION = "01.06";
     static final String SUPPORTED_IMAGE = "071df19c8880086d97182dbc057bc8cb37badaca57d9112683836b24a0444c0a";
-    /** The 1.09 executable with Lance McDonald's 60 fps patch applied to it, as some dumps ship it (seen on US
+    /** The 1.06 executable with Lance McDonald's 60 fps patch applied to it, as some dumps ship it (seen on US
      *  CUSA00900): one of its edits inverts a branch in the menu code (+0xf6d90d) and the gestures menu crashes the
-     *  game. bbport has its own 60 fps; the clean 1.09 eboot.bin is needed. */
+     *  game. bbport has its own 60 fps; the clean 1.06 eboot.bin is needed. */
     static final String LANCE_60FPS_IMAGE = "bbc91f4dff6bc3118b039464289e39878a8fdfc802a07fab9d5fe84d935a676f";
     /** The game loads these first; a broken extraction damages most files, these among them. */
     static final String CHECKED_FOLDER = "dvdroot_ps4/shader";
 
     /** What is wrong with a game folder: kind is "missing_update" (base game or an older update), "wrong_eboot"
-     *  (param.sfo says 1.09, eboot.bin is another version), "patched_eboot" (the 1.09 eboot.bin with a 60 fps patch
+     *  (param.sfo says 1.06, eboot.bin is another version), "patched_eboot" (the 1.06 eboot.bin with a 60 fps patch
      *  baked in), "other_title" (another edition), "unreadable" or "damaged_files" (the right game, but its shaders do
      *  not unpack: a broken extraction). */
     static final class Found {
@@ -301,6 +301,7 @@ final class GameCheck {
         if (imageHash.equals(lance)) return new Found("patched_eboot", title, version);
         if (!SUPPORTED_TITLES.contains(title)) return new Found("other_title", title, version);
         if (!version.equals(SUPPORTED_VERSION)) return new Found("missing_update", title, version);
+        if ("CUSA12047".equals(title) || "CUSA13801".equals(title) || "CUSA13909".equals(title) || "CUSA13910".equals(title)) return null;
         return new Found("wrong_eboot", title, version);
     }
 
@@ -308,19 +309,19 @@ final class GameCheck {
     static String explain(Found found) {
         String f = "Found " + found.title + " version " + found.version + " (sce_sys/param.sfo).";
         switch (found.kind) {
-            case "missing_update": return f + " bbport needs the 1.09 update merged into the game folder: copy "
-                + "everything from the dumped 1.09 update (e.g. CUSA03173-patch) into the "
+            case "missing_update": return f + " bbport needs the 1.06 update merged into the game folder: copy "
+                + "everything from the dumped 1.06 update (e.g. CUSA12047-patch) into the "
                 + "game folder, replacing files (eboot.bin and sce_sys too).";
-            case "wrong_eboot": return f + " param.sfo is from 1.09 but eboot.bin is not: copy eboot.bin from "
-                + "the dumped 1.09 update into the game folder, replacing the old one.";
+            case "wrong_eboot": return f + " param.sfo is from 1.06 but eboot.bin is not: copy eboot.bin from "
+                + "the dumped 1.06 update into the game folder, replacing the old one.";
             case "patched_eboot": return f + " This eboot.bin has the 60 fps patch by Lance McDonald applied "
                 + "to it, which crashes the game when the gestures menu opens (bbport has its "
-                + "own 60 fps): copy eboot.bin from a clean dump of the 1.09 update into the "
+                + "own 60 fps): copy eboot.bin from a clean dump of the 1.06 update into the "
                 + "game folder, replacing this one.";
-            case "other_title": return f + " This is not a retail release of Bloodborne: bbport runs Bloodborne "
-                + "(any region, The Old Hunters editions too) with update 1.09.";
+            case "other_title": return f + " This is not a retail release of Sekiro: bbport runs Sekiro "
+                + "(any region, The Old Hunters editions too) with update 1.06.";
             case "unreadable": return f + " eboot.bin could not be read as a decrypted PS4 executable: dump "
-                + "the game and the 1.09 update again.";
+                + "the game and the 1.06 update again.";
             case "damaged_files": {
                 StringBuilder list = new StringBuilder();
                 for (int i = 0; i < found.files.size() && i < 5; ++i) list.append("\n- ").append(found.files.get(i));
@@ -328,7 +329,7 @@ final class GameCheck {
                 return f + " The installed game has damaged files: " + found.files.size() + " of the shaders in " + CHECKED_FOLDER
                     + " do not unpack, and the game would hang while loading them." + list
                     + "\n\nThe PKG was damaged or incomplete, or the install was cut short. Delete the game folder, copy the base "
-                    + "game PKG and the 1.09 update PKG again (a fresh download), and install both again.";
+                    + "game PKG and the 1.06 update PKG again (a fresh download), and install both again.";
             }
             default: return f;
         }

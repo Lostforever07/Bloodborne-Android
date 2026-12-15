@@ -65,7 +65,7 @@ final class PkgInstaller {
 
     static final long MIB = 1L << 20, GIB = 1L << 30;
     static final long MOD_MARGIN = 256 * MIB, GAME_MARGIN = GIB; // free space wanted beyond the extracted size
-    static final String MOD_VERSION = "01.09";
+    static final String MOD_VERSION = "01.06";
     static final String ENCRYPTED = "This PKG is encrypted for a retail PS4 and can't be read; only homebrew (fake) PKGs are supported";
     /** Moved last by an update: an interrupted one still reads as the old version. */
     private static final Set<String> LAST_NAMES = new HashSet<>(java.util.Arrays.asList("eboot.bin", "sce_sys", "param.sfo"));

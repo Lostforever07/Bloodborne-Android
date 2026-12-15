@@ -15,7 +15,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Installs the game from its PKG files (PkgInstaller.installGame, one PKG per run): the base game
- *  first, then the 1.09 update into the same destination. Picks the PKG (a real path: multi-GB files are
+ *  first, then the 1.06 update into the same destination. Picks the PKG (a real path: multi-GB files are
  *  never copied), then asks where to install it (the tool makes the CUSAxxxxx folder inside), runs the tool
  *  under a progress dialog (bytes, rate, time left; Cancel destroys the process) and reports the result. When the game folder is ready the
  *  activity starts it. */
@@ -157,7 +157,7 @@ final class GameInstaller {
         if (pending==null) { end(); return; }
         new AlertDialog.Builder(activity).setTitle("Install "+pendingName).setCancelable(false)
             .setMessage("Choose the folder to install into. A folder named after the game's serial (for example "
-                +"CUSA03173) is created inside it and becomes the game folder.\n\nYou need free space about the size of the PKG.")
+                +"CUSA12047) is created inside it and becomes the game folder.\n\nYou need free space about the size of the PKG.")
             .setNegativeButton("Cancel",(d,w) -> { discard(); end(); })
             .setPositiveButton("Choose folder…",(d,w) -> pickDest()).show();
     }
@@ -237,13 +237,13 @@ final class GameInstaller {
             closed=true; host.useGame(new File(where));
             return;
         }
-        // Not ready: the install found an older version (the base game, or an update before 1.09).
+        // Not ready: the install found an older version (the base game, or an update before 1.06).
         String title=o.titleId==null ? "" : o.titleId;
         String version=o.appVer==null ? "" : o.appVer.replaceFirst("^0(?=\\d)","");
         String what="Installed: Bloodborne"+(title.isEmpty() ? "" : " "+title)
             +", version "+(version.isEmpty() ? "unknown" : version)+(where.isEmpty() ? "" : "\nin "+where)+".";
-        new AlertDialog.Builder(activity).setTitle("Update 1.09 needed")
-            .setMessage(what+"\n\nThe game runs only with version 1.09: install the 1.09 update PKG to play.")
+        new AlertDialog.Builder(activity).setTitle("Update 1.06 needed")
+            .setMessage(what+"\n\nThe game runs only with version 1.06: install the 1.06 update PKG to play.")
             .setCancelable(false)
             .setNegativeButton("Later",(d,w) -> end())
             .setPositiveButton("Pick update PKG…",(d,w) -> pickPkg()).show();
