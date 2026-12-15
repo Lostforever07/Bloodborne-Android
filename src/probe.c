@@ -448,10 +448,10 @@ static void fault(int sig, siginfo_t *info, void *context) {
     else
         snprintf(line, sizeof(line), "Fault (signal %d) at RIP %p, address %p\n", sig, (void *)rip, info->si_addr);
     { ssize_t written_=write(2, line, strlen(line)); (void)written_; }
-    if (in_guest == GUEST_CPU_IN_GUEST && regs.rsp > 0x10000) {
+    if (in_guest == GUEST_CPU_IN_GUEST && regs.gpr[GUEST_RSP] > 0x10000) {
         char stk[512];
         int off = snprintf(stk, sizeof(stk), "Guest stack:");
-        const uint64_t *sp = (const uint64_t *)(uintptr_t)regs.rsp;
+        const uint64_t *sp = (const uint64_t *)(uintptr_t)regs.gpr[GUEST_RSP];
         int found = 0;
         for (int i = 0; i < 96 && found < 12 && off < (int)sizeof(stk) - 20; ++i) {
             uint64_t v = sp[i];
