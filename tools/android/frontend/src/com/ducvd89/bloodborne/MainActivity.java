@@ -477,10 +477,7 @@ public final class MainActivity extends Activity {
             homeButton("Native CPU", 0xff1c1d24, 0xffe8dfc9, () -> nativeCpu.show())
         ));
         right.addView(homeRow(
-            homeButton("Frame Gen", 0xff1c1d24, 0xffe8dfc9, () -> {
-                SettingsDialog ini = new SettingsDialog(this, new File(BASE, "bbport.ini"), this::restartGame);
-                new FrameGenDialog(this, ini, this::restartGame).show();
-            }),
+            homeButton("Frame Gen", 0xff1c1d24, 0xffe8dfc9, () -> frameGenItem.performClick()),
             homeButton("Controls", 0xff1c1d24, 0xffe8dfc9, () -> new ButtonRemapDialog(this, pad).show())
         ));
         right.addView(homeRow(
