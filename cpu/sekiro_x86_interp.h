@@ -10,6 +10,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 
 namespace sekiro_interp {
 
@@ -503,11 +506,14 @@ inline ProfTable g_prof;
 struct ProfScope {
     uint64_t entry_off;
     uint64_t start_ns;
+    uint64_t native_ns = 0;
     const uint64_t& step_ref;
     ProfScope(uint64_t off, const uint64_t& st)
         : entry_off(off), start_ns(ProfTable::NowNs()), step_ref(st) {}
     ~ProfScope() {
-        g_prof.Record(entry_off, step_ref, ProfTable::NowNs() - start_ns);
+        uint64_t elapsed = ProfTable::NowNs() - start_ns;
+        uint64_t self_ns = (elapsed > native_ns) ? (elapsed - native_ns) : 0;
+        g_prof.Record(entry_off, step_ref, self_ns);
     }
 };
 
@@ -549,6 +555,212 @@ bool RunFallback(GuestState* s, uint64_t base, uint64_t size,
 
         const uint8_t* insn_start = reinterpret_cast<const uint8_t*>(rip);
         const uint8_t* p = insn_start;
+
+#if defined(__aarch64__)
+        // Fast-path: VEX 2-byte (0xC5) / 3-byte (0xC4) never have legacy prefixes or REX.
+        // Handles the hottest Havok SIMD ops directly with ARM64 NEON + switch jump table,
+        // falling through to the full handler for any rare/unmatched VEX op.
+        if (*p == 0xC5u || *p == 0xC4u) {
+            const uint8_t* vp = p;
+            uint8_t v_r = 0, v_x = 0, v_b = 0, v_m = 1, v_w = 0, v_vvvv = 0, v_l = 0, v_pp = 0;
+            if (*vp++ == 0xC5u) {
+                uint8_t b1 = *vp++;
+                v_r = ((b1 >> 7) & 1u) ^ 1u;
+                v_vvvv = ((b1 >> 3) & 0xFu) ^ 0xFu;
+                v_l = (b1 >> 2) & 1u;
+                v_pp = b1 & 3u;
+            } else {
+                uint8_t b1 = *vp++;
+                uint8_t b2 = *vp++;
+                v_r = ((b1 >> 7) & 1u) ^ 1u;
+                v_x = ((b1 >> 6) & 1u) ^ 1u;
+                v_b = ((b1 >> 5) & 1u) ^ 1u;
+                v_m = b1 & 0x1Fu;
+                v_w = (b2 >> 7) & 1u;
+                v_vvvv = ((b2 >> 3) & 0xFu) ^ 0xFu;
+                v_l = (b2 >> 2) & 1u;
+                v_pp = b2 & 3u;
+            }
+            const uint8_t vop = *vp++;
+            const bool is_256 = (v_l != 0);
+            bool handled = false;
+
+            auto load_f32 = [&](unsigned r, float32x4_t& lo, float32x4_t& hi) {
+                r &= 15u;
+                lo = vld1q_f32(reinterpret_cast<const float*>(s->xmm.sse.data[r]));
+                if (is_256) hi = vld1q_f32(reinterpret_cast<const float*>(s->avx_high[r]));
+            };
+            auto store_f32 = [&](unsigned r, float32x4_t lo, float32x4_t hi) {
+                r &= 15u;
+                vst1q_f32(reinterpret_cast<float*>(s->xmm.sse.data[r]), lo);
+                if (is_256) {
+                    vst1q_f32(reinterpret_cast<float*>(s->avx_high[r]), hi);
+                } else {
+                    s->avx_high[r][0] = 0;
+                    s->avx_high[r][1] = 0;
+                }
+            };
+            auto load_rm_f32 = [&](const ModRM& m, float32x4_t& lo, float32x4_t& hi) {
+                if (m.is_mem) {
+                    lo = vld1q_f32(reinterpret_cast<const float*>(m.ea));
+                    if (is_256) hi = vld1q_f32(reinterpret_cast<const float*>(m.ea + 16));
+                } else {
+                    load_f32(m.rm, lo, hi);
+                }
+            };
+
+            if (v_m == 1) {
+                if (vop == 0x77 && v_pp == 0) { // VZEROUPPER / VZEROALL
+                    for (unsigned r = 0; r < 16; ++r) {
+                        s->avx_high[r][0] = 0;
+                        s->avx_high[r][1] = 0;
+                        if (is_256) { s->xmm.sse.data[r][0] = 0; s->xmm.sse.data[r][1] = 0; }
+                    }
+                    handled = true;
+                } else {
+                    switch (vop) {
+                        case 0x10: case 0x28: // VMOVUPS/UPD/APS/APD load
+                            if (v_pp <= 1) {
+                                ModRM m = DecodeModRM(s, vp, rip, insn_start, v_r != 0, v_x != 0, v_b != 0, 0, false);
+                                float32x4_t lo, hi{};
+                                load_rm_f32(m, lo, hi);
+                                store_f32(m.reg, lo, hi);
+                                handled = true;
+                            }
+                            break;
+                        case 0x11: case 0x29: // VMOVUPS/UPD/APS/APD store
+                            if (v_pp <= 1) {
+                                ModRM m = DecodeModRM(s, vp, rip, insn_start, v_r != 0, v_x != 0, v_b != 0, 0, false);
+                                float32x4_t lo, hi{};
+                                load_f32(m.reg, lo, hi);
+                                if (m.is_mem) {
+                                    vst1q_f32(reinterpret_cast<float*>(m.ea), lo);
+                                    if (is_256) vst1q_f32(reinterpret_cast<float*>(m.ea + 16), hi);
+                                } else {
+                                    store_f32(m.rm, lo, hi);
+                                }
+                                handled = true;
+                            }
+                            break;
+                        case 0x6F: // VMOVDQA / VMOVDQU load
+                            if (v_pp == 1 || v_pp == 2) {
+                                ModRM m = DecodeModRM(s, vp, rip, insn_start, v_r != 0, v_x != 0, v_b != 0, 0, false);
+                                float32x4_t lo, hi{};
+                                load_rm_f32(m, lo, hi);
+                                store_f32(m.reg, lo, hi);
+                                handled = true;
+                            }
+                            break;
+                        case 0x7F: // VMOVDQA / VMOVDQU store
+                            if (v_pp == 1 || v_pp == 2) {
+                                ModRM m = DecodeModRM(s, vp, rip, insn_start, v_r != 0, v_x != 0, v_b != 0, 0, false);
+                                float32x4_t lo, hi{};
+                                load_f32(m.reg, lo, hi);
+                                if (m.is_mem) {
+                                    vst1q_f32(reinterpret_cast<float*>(m.ea), lo);
+                                    if (is_256) vst1q_f32(reinterpret_cast<float*>(m.ea + 16), hi);
+                                } else {
+                                    store_f32(m.rm, lo, hi);
+                                }
+                                handled = true;
+                            }
+                            break;
+                        case 0x54: case 0x55: case 0x56: case 0x57: // VAND/VANDN/VOR/VXOR PS/PD
+                            if (v_pp <= 1) {
+                                ModRM m = DecodeModRM(s, vp, rip, insn_start, v_r != 0, v_x != 0, v_b != 0, 0, false);
+                                float32x4_t alo, ahi{}, blo, bhi{}, rlo, rhi{};
+                                load_f32(v_vvvv, alo, ahi);
+                                load_rm_f32(m, blo, bhi);
+                                uint64x2_t a0 = vreinterpretq_u64_f32(alo), b0 = vreinterpretq_u64_f32(blo);
+                                uint64x2_t a1 = vreinterpretq_u64_f32(ahi), b1 = vreinterpretq_u64_f32(bhi);
+                                if (vop == 0x54) { rlo = vreinterpretq_f32_u64(vandq_u64(a0, b0)); if (is_256) rhi = vreinterpretq_f32_u64(vandq_u64(a1, b1)); }
+                                else if (vop == 0x55) { rlo = vreinterpretq_f32_u64(vbicq_u64(b0, a0)); if (is_256) rhi = vreinterpretq_f32_u64(vbicq_u64(b1, a1)); }
+                                else if (vop == 0x56) { rlo = vreinterpretq_f32_u64(vorrq_u64(a0, b0)); if (is_256) rhi = vreinterpretq_f32_u64(vorrq_u64(a1, b1)); }
+                                else { rlo = vreinterpretq_f32_u64(veorq_u64(a0, b0)); if (is_256) rhi = vreinterpretq_f32_u64(veorq_u64(a1, b1)); }
+                                store_f32(m.reg, rlo, rhi);
+                                handled = true;
+                            }
+                            break;
+                        case 0x58: case 0x5C: case 0x59: case 0x5E: case 0x5D: case 0x5F: // VADD/VSUB/VMUL/VDIV/VMIN/VMAX PS
+                            if (v_pp == 0) {
+                                ModRM m = DecodeModRM(s, vp, rip, insn_start, v_r != 0, v_x != 0, v_b != 0, 0, false);
+                                float32x4_t alo, ahi{}, blo, bhi{}, rlo, rhi{};
+                                load_f32(v_vvvv, alo, ahi);
+                                load_rm_f32(m, blo, bhi);
+                                if (vop == 0x58) { rlo = vaddq_f32(alo, blo); if (is_256) rhi = vaddq_f32(ahi, bhi); }
+                                else if (vop == 0x5C) { rlo = vsubq_f32(alo, blo); if (is_256) rhi = vsubq_f32(ahi, bhi); }
+                                else if (vop == 0x59) { rlo = vmulq_f32(alo, blo); if (is_256) rhi = vmulq_f32(ahi, bhi); }
+                                else if (vop == 0x5E) { rlo = vdivq_f32(alo, blo); if (is_256) rhi = vdivq_f32(ahi, bhi); }
+                                else if (vop == 0x5D) { rlo = vbslq_f32(vcltq_f32(alo, blo), alo, blo); if (is_256) rhi = vbslq_f32(vcltq_f32(ahi, bhi), ahi, bhi); }
+                                else { rlo = vbslq_f32(vcgtq_f32(alo, blo), alo, blo); if (is_256) rhi = vbslq_f32(vcgtq_f32(ahi, bhi), ahi, bhi); }
+                                store_f32(m.reg, rlo, rhi);
+                                handled = true;
+                            }
+                            break;
+                        case 0x14: case 0x15: // VUNPCKLPS / VUNPCKHPS
+                            if (v_pp == 0) {
+                                ModRM m = DecodeModRM(s, vp, rip, insn_start, v_r != 0, v_x != 0, v_b != 0, 0, false);
+                                float32x4_t alo, ahi{}, blo, bhi{}, rlo, rhi{};
+                                load_f32(v_vvvv, alo, ahi);
+                                load_rm_f32(m, blo, bhi);
+                                if (vop == 0x14) { rlo = vzip1q_f32(alo, blo); if (is_256) rhi = vzip1q_f32(ahi, bhi); }
+                                else { rlo = vzip2q_f32(alo, blo); if (is_256) rhi = vzip2q_f32(ahi, bhi); }
+                                store_f32(m.reg, rlo, rhi);
+                                handled = true;
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                }
+            } else if (v_m == 2 && v_pp == 1 && v_w == 0) {
+                switch (vop) {
+                    case 0x18: { // VBROADCASTSS
+                        ModRM m = DecodeModRM(s, vp, rip, insn_start, v_r != 0, v_x != 0, v_b != 0, 0, false);
+                        float val = m.is_mem ? *reinterpret_cast<const float*>(m.ea)
+                                             : *reinterpret_cast<const float*>(&s->xmm.sse.data[m.rm & 15u][0]);
+                        float32x4_t v = vdupq_n_f32(val);
+                        store_f32(m.reg, v, v);
+                        handled = true;
+                        break;
+                    }
+                    case 0x98: case 0xA8: case 0xB8: // VFMADD132/213/231PS
+                    case 0x9A: case 0xAA: case 0xBA: // VFMSUB132/213/231PS
+                    case 0x9C: case 0xAC: case 0xBC: { // VFNMADD132/213/231PS
+                        ModRM m = DecodeModRM(s, vp, rip, insn_start, v_r != 0, v_x != 0, v_b != 0, 0, false);
+                        float32x4_t dlo, dhi{}, vlo, vhi{}, mlo, mhi{}, rlo, rhi{};
+                        load_f32(m.reg, dlo, dhi);
+                        load_f32(v_vvvv, vlo, vhi);
+                        load_rm_f32(m, mlo, mhi);
+                        auto do_fma = [&](float32x4_t d, float32x4_t v, float32x4_t rm) -> float32x4_t {
+                            switch (vop) {
+                                case 0x98: return vfmaq_f32(v, d, rm);
+                                case 0xA8: return vfmaq_f32(rm, v, d);
+                                case 0xB8: return vfmaq_f32(d, v, rm);
+                                case 0x9A: return vfmaq_f32(vnegq_f32(v), d, rm);
+                                case 0xAA: return vfmaq_f32(vnegq_f32(rm), v, d);
+                                case 0xBA: return vfmaq_f32(vnegq_f32(d), v, rm);
+                                case 0x9C: return vfmsq_f32(v, d, rm);
+                                case 0xAC: return vfmsq_f32(rm, v, d);
+                                default:   return vfmsq_f32(d, v, rm); // 0xBC
+                            }
+                        };
+                        rlo = do_fma(dlo, vlo, mlo);
+                        if (is_256) rhi = do_fma(dhi, vhi, mhi);
+                        store_f32(m.reg, rlo, rhi);
+                        handled = true;
+                        break;
+                    }
+                    default:
+                        break;
+                }
+            }
+            if (handled) {
+                rip += static_cast<uint64_t>(vp - insn_start);
+                continue;
+            }
+        }
+#endif
 
         bool p66 = false, pf2 = false, pf3 = false, addr32 = false;
         uint8_t seg = 0;
@@ -2081,7 +2293,9 @@ bool RunFallback(GuestState* s, uint64_t base, uint64_t size,
             WriteMem(s->gregs[bbaot::RSP], 8, next_rip);
             s->rip = callee;
             f.StoreTo(s);
+            uint64_t t_call0 = ProfTable::NowNs();
             if (call_compiled(s, callee)) {
+                prof_scope.native_ns += (ProfTable::NowNs() - t_call0);
                 f.LoadFrom(s);
                 rip = s->rip;
             } else {

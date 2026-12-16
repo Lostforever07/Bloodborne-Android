@@ -352,6 +352,11 @@ public final class MainActivity extends Activity {
             closeDrawer();
             perfHud.showDialog();
         });
+        SekiroOptionsDialog.syncSavedToFile(this, new File(BASE));
+        menuItem("ic_tune","Sekiro Engine Options","Live graphics & chip presets (no restart)",() -> {
+            closeDrawer();
+            SekiroOptionsDialog.show(this, new File(BASE));
+        });
         menuItem("ic_tune","Patches","Resolution & FPS patches",() -> {
             closeDrawer();
             new SettingsDialog(this,new File(BASE,"bbport.ini"),this::restartGame).showPatches();
