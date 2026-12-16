@@ -1951,6 +1951,27 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
         .program = {vs_info.ProgramBase(), ps_info ? ps_info->ProgramBase() : 0},
         .count = {num_indices, num_instances, 0},
     };
+    if (is_indexed && num_indices >= 180 && SekiroLod::Enabled()) {
+        static u64 diag_seen[8]{};
+        static u32 diag_n = 0;
+        if (diag_n < 8) {
+            bool found = false;
+            for (u32 i = 0; i < diag_n; ++i) {
+                if (diag_seen[i] == vs_info.pgm_hash) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                diag_seen[diag_n++] = vs_info.pgm_hash;
+                std::printf("Sekiro LOD diag: vs=%016llx prim=%d restart=%u fmt=%d stride=%u size=%u idx=%u is16=%d\n",
+                            (unsigned long long)vs_info.pgm_hash, (int)regs.primitive_type,
+                            (unsigned)regs.enable_primitive_restart, (int)sekiro_vb0_fmt,
+                            (unsigned)sekiro_vb0_stride, (unsigned)sekiro_vb0_size,
+                            (unsigned)num_indices, (int)sekiro_ib_is16);
+            }
+        }
+    }
     vk::Buffer sekiro_lod_ib{};
     u32 sekiro_lod_count = num_indices;
     if (!sekiro_skip_draw && is_indexed && SekiroLod::Enabled() &&
@@ -2157,6 +2178,16 @@ void Rasterizer::DispatchDirect() {
     }
     if (Game::ShouldSkipComputePass(pipeline->GetStage(Shader::SwStage::Compute).pgm_hash)) {
         return;
+    }
+    {
+        static const bool sekiro_skip_fog = [] {
+            const char* e = std::getenv("BB_SEKIRO_SKIP_FOG");
+            return !e || std::atoi(e) != 0;
+        }();
+        if (sekiro_skip_fog &&
+            pipeline->GetStage(Shader::SwStage::Compute).pgm_hash == 0x00000000224f5c85ull) {
+            return;
+        }
     }
     if (pipelined) {
         PostDraw(pipeline, nullptr, false, 0, &CsRegs());
@@ -2977,13 +3008,13 @@ void Rasterizer::ResolveVertexBuffers(const GraphicsPipeline* pipeline,
                                               guest_buffers.size() * sizeof(AmdGpu::Buffer));
     }
     // Object motion research: vertex streams of G-buffer draws.
-    if (FrameCapture::Active() && gbuffer_draw) {
     if (!guest_buffers.empty() && !attributes.empty()) {
         sekiro_vb0_addr = guest_buffers[0].base_address;
         sekiro_vb0_stride = guest_buffers[0].GetStride();
         sekiro_vb0_size = guest_buffers[0].GetSize();
         sekiro_vb0_fmt = attributes[0].format;
     }
+    if (FrameCapture::Active() && gbuffer_draw) {
         for (const auto& vb : guest_buffers) {
             char note[128];
             std::snprintf(note, sizeof(note), "\n  gb vb at %#llx size %u stride %u",

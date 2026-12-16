@@ -321,7 +321,9 @@ export BB_DISPATCH_CACHE="${BB_DISPATCH_CACHE:-1}"
 export BB_HLE_FAST="${BB_HLE_FAST:-1}"
 export BB_SEKIRO_GRASS_DENSITY="${BB_SEKIRO_GRASS_DENSITY:-50}"
 export DS3_VI_MERGE="${DS3_VI_MERGE:-1}"
-export BB_SEKIRO_LOD="${BB_SEKIRO_LOD:-1}"
+export BB_SEKIRO_LOD
+: "${BB_SEKIRO_SKIP_FOG:=1}"
+export BB_SEKIRO_SKIP_FOG="${BB_SEKIRO_LOD:-1}"
 export BB_SEKIRO_LOD_RATIO="${BB_SEKIRO_LOD_RATIO:-55}"
 [ "$(setting effect_motion_blur)" = 0 ] && export BB_SEKIRO_SKIP_MOTION_BLUR="${BB_SEKIRO_SKIP_MOTION_BLUR:-1}"
 # The game's language (language: a PS4 system language id, 1 English US when missing or unknown; the game reads

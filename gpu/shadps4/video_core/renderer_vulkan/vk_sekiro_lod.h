@@ -60,7 +60,7 @@ public:
 
     static bool MatchVs(u64 vs_hash) {
         if (AllShaders()) return true;
-        return vs_hash == 0x00000000b2638fc9ull || vs_hash == 0x000000008262fe64ull;
+        return vs_hash == 0x00000000b2638fc9ull || vs_hash == 0x000000008262fe64ull || vs_hash == 0x00000000ea2478e0ull;
     }
 
     Result LookupOrBuild(const Instance& instance, u64 ib_addr, u64 vb_addr, u32 vb_stride,
