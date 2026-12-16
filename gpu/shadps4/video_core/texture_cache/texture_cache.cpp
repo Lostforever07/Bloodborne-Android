@@ -657,7 +657,6 @@ static u32 WantedSkipLevels() {
             skip = 1;
         } else if (quality == "potato" || quality == "eighth") {
             skip = 3;
-            source = "env";
         } else if (quality == "quarter") {
             skip = 2;
         } else if (quality != "full") {
