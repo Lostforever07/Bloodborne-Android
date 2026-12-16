@@ -53,15 +53,31 @@ final class TouchControllerOverlay extends View {
     private int cameraPointer=-1;
     private final PointF cameraAnchor=new PointF();
     private float camVx=0f, camVy=0f;
+    private float camPendingDx=0f, camPendingDy=0f;
     private long cameraLastMs=0L;
     private final Runnable cameraDecay=new Runnable() {
         @Override public void run() {
-            if (cameraPointer<0) { camVx=0f; camVy=0f; return; }
-            camVx*=0.35f; camVy*=0.35f;
-            if (Math.abs(camVx)<0.02f) camVx=0f;
-            if (Math.abs(camVy)<0.02f) camVy=0f;
-            publish();
-            if (camVx!=0f || camVy!=0f) postDelayed(this,16);
+            if (cameraPointer<0) { camVx=0f; camVy=0f; camPendingDx=0f; camPendingDy=0f; return; }
+            float dx=camPendingDx, dy=camPendingDy;
+            camPendingDx=0f; camPendingDy=0f;
+            float targetX=0f, targetY=0f;
+            float mag=(float)Math.hypot(dx, dy);
+            if (mag>0.12f) {
+                float sens=getCameraSensitivity();
+                // GameHub-style trackpad: radial curve + Sekiro PS4 deadzone lift (0.24)
+                float norm=Math.min(1f, (mag*sens)/18.0f);
+                float lifted=0.24f + 0.76f*(float)Math.pow(norm, 0.80);
+                targetX=(dx/mag)*lifted;
+                targetY=(dy/mag)*lifted*0.78f;
+                camVx=camVx*0.38f + targetX*0.62f;
+                camVy=camVy*0.38f + targetY*0.62f;
+            } else {
+                camVx*=0.50f; camVy*=0.50f;
+                if (Math.abs(camVx)<0.02f) camVx=0f;
+                if (Math.abs(camVy)<0.02f) camVy=0f;
+            }
+            publishNoRedraw();
+            postDelayed(this, 8);
         }
     };
     float getCameraSensitivity() { return preferences.getFloat("cam_sens", 1.4f); }
@@ -279,6 +295,34 @@ final class TouchControllerOverlay extends View {
         pad.virtual(pressed,lx,ly,rx,ry,left,right,l2,r2);
         invalidate();
     }
+    private void publishNoRedraw() {
+        pressed.clear();
+        int lx=128,ly=128,rx=128,ry=128,l2=0,r2=0;
+        boolean left=false,right=false;
+        for (int i=0;i<controls.size();i++) {
+            String control=controls.valueAt(i);
+            PointF p=positions.get(controls.keyAt(i));
+            if (p==null) continue;
+            if (control.equals("dpad")) {
+                PointF c=dpadCenter(); float t=22*dpadSize();
+                if (p.x<c.x-t) pressed.add("left");
+                if (p.x>c.x+t) pressed.add("right");
+                if (p.y<c.y-t) pressed.add("up");
+                if (p.y>c.y+t) pressed.add("down");
+            } else if (control.equals("leftstick")) {
+                left=true; PointF c=center(control); float range=56*size(control);
+                lx=axis(Math.max(-1f,Math.min(1f,(p.x-c.x)/range)));
+                ly=axis(Math.max(-1f,Math.min(1f,(p.y-c.y)/range)));
+            } else if (control.equals("camera")) {
+                right=true;
+                rx=axis(Math.max(-1f,Math.min(1f,camVx)));
+                ry=axis(Math.max(-1f,Math.min(1f,camVy)));
+            } else if (control.equals("l2")) l2=255;
+            else if (control.equals("r2")) r2=255;
+            else if (!control.equals("none")) pressed.add(control);
+        }
+        pad.virtual(pressed,lx,ly,rx,ry,left,right,l2,r2);
+    }
     void release() { removeCallbacks(cameraDecay); controls.clear(); positions.clear(); cameraPointer=-1; camVx=0f; camVy=0f; publish(); }
     void edit(Runnable done) {
         release(); editing=true; selected=null; onEditDone=done; invalidate();
@@ -386,7 +430,7 @@ final class TouchControllerOverlay extends View {
             String name=hit(x,y);
             // Outside every control: the camera, for one finger at a time (more fingers there do nothing).
             if (name==null) {
-                if (cameraPointer<0) { name="camera"; cameraPointer=id; cameraAnchor.set(x,y); camVx=0f; camVy=0f; cameraLastMs=SystemClock.uptimeMillis(); }
+                if (cameraPointer<0) { name="camera"; cameraPointer=id; cameraAnchor.set(x,y); camVx=0f; camVy=0f; camPendingDx=0f; camPendingDy=0f; removeCallbacks(cameraDecay); postDelayed(cameraDecay, 8); }
                 else name="none";
             }
             controls.put(id,name);
@@ -404,19 +448,9 @@ final class TouchControllerOverlay extends View {
                     float nx=layoutX(e,i), ny=layoutY(e,i);
                     p.set(nx,ny);
                     if (pid==cameraPointer) {
-                        float dx=nx-cameraAnchor.x, dy=ny-cameraAnchor.y;
-                        cameraAnchor.set(nx,ny);
-                        float dt=Math.max(8f,Math.min(50f,(float)(nowMs-cameraLastMs)));
-                        cameraLastMs=nowMs;
-                        float sens=getCameraSensitivity();
-                        float rawX=(dx/dt)*0.95f*sens;
-                        float rawY=(dy/dt)*0.72f*sens;
-                        float sx=(float)(Math.signum(rawX)*Math.pow(Math.min(1f,Math.abs(rawX)),0.85));
-                        float sy=(float)(Math.signum(rawY)*Math.pow(Math.min(1f,Math.abs(rawY)),0.85));
-                        camVx=camVx*0.30f+sx*0.70f;
-                        camVy=camVy*0.30f+sy*0.70f;
-                        removeCallbacks(cameraDecay);
-                        postDelayed(cameraDecay,24);
+                        camPendingDx += (nx - cameraAnchor.x);
+                        camPendingDy += (ny - cameraAnchor.y);
+                        cameraAnchor.set(nx, ny);
                     }
                 }
             }
@@ -482,14 +516,7 @@ final class TouchControllerOverlay extends View {
     }
     /** The camera touch: a faint ring where it landed and the knob under the finger. */
     private void drawCamera(Canvas c) {
-        PointF p=cameraPointer<0 ? null : positions.get(cameraPointer);
-        if (p==null) return;
-        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(3); paint.setColor(0x66a0aec0);
-        c.drawCircle(cameraAnchor.x,cameraAnchor.y,CAMERA_RANGE,paint);
-        float dx=p.x-cameraAnchor.x,dy=p.y-cameraAnchor.y,length=(float)Math.hypot(dx,dy);
-        float k=length>CAMERA_RANGE ? CAMERA_RANGE/length : 1f;
-        paint.setStyle(Paint.Style.FILL); paint.setColor(0x55a0aec0);
-        c.drawCircle(cameraAnchor.x+dx*k,cameraAnchor.y+dy*k,28,paint);
+        // Invisible mobile trackpad camera (no floating right-stick ring under thumb).
     }
     private void barButton(Canvas c,float[] box,String label,boolean enabled) {
         paint.setStyle(Paint.Style.FILL); paint.setColor(0xcc15171d);
