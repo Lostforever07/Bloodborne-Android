@@ -12,7 +12,26 @@
 #include <cstring>
 
 #include "bbport_cpu.h"
-#include "bbport_cpu_relief.h" // DS3 port (0377)
+#include <chrono>
+namespace BbRelief {
+struct MinuteGate {
+    std::atomic<s64> next_ns{0};
+    bool Due() {
+        const s64 now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            std::chrono::steady_clock::now().time_since_epoch())
+                            .count();
+        s64 expect = next_ns.load(std::memory_order_relaxed);
+        if (expect == 0) {
+            next_ns.compare_exchange_strong(expect, now + 60'000'000'000LL, std::memory_order_relaxed);
+            return false;
+        }
+        if (now < expect) {
+            return false;
+        }
+        return next_ns.compare_exchange_strong(expect, now + 60'000'000'000LL, std::memory_order_relaxed);
+    }
+};
+} // namespace BbRelief
 #include "bbport_toggles.h"
 #include "common/thread.h"
 #include "core/emulator_settings.h"
