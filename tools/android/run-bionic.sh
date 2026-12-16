@@ -271,7 +271,15 @@ else
     fi
     export BB_GC_BUDGET_MB
 fi
-export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-20}
+export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-10}
+export BB_STAGING_KEEP_MB=${BB_STAGING_KEEP_MB:-192}
+export BB_MOD_TRACE=${BB_MOD_TRACE:-1}
+if [ -z "${MESA_SHADER_CACHE_DIR:-}" ]; then
+    export MESA_SHADER_CACHE_DIR="${BB_DATA_DIR:-${TMPDIR:-/data/local/tmp}}/mesa_shader_cache"
+    mkdir -p "$MESA_SHADER_CACHE_DIR" 2>/dev/null || true
+fi
+export MESA_SHADER_CACHE_DISABLE=false
+export MESA_SHADER_CACHE_MAX_SIZE=${MESA_SHADER_CACHE_MAX_SIZE:-512M}
 # GPU clock floor (gpu/shim/bbport_gpu_floor.h): on Qualcomm's driver libbbgpu sets it itself, follows
 # the temperature, and BB_GPU_FLOOR=0 turns it off. Turnip has no such extension: BB_GPU_FLOOR set here
 # (100: max, 1-99: percent) becomes TU_KGSL_PWR_CONSTRAINT, which only a Turnip built with

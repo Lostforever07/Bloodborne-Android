@@ -982,7 +982,7 @@ void EmitContext::DefineBuffers() {
     }
 }
 
-spv::ImageFormat GetFormat(const AmdGpu::Image& image) {
+spv::ImageFormat GetFormat(const AmdGpu::Image& image, bool strict = true) {
     if (image.GetDataFmt() == AmdGpu::DataFormat::Format32 &&
         image.GetNumberFmt() == AmdGpu::NumberFormat::Uint) {
         return spv::ImageFormat::R32ui;
@@ -1055,13 +1055,14 @@ spv::ImageFormat GetFormat(const AmdGpu::Image& image) {
         image.GetNumberFmt() == AmdGpu::NumberFormat::Float) {
         return spv::ImageFormat::Rgba32f;
     }
+    if (!strict) { return spv::ImageFormat::Unknown; }
     UNREACHABLE_MSG("Unknown storage format data_format={}, num_format={}", image.GetDataFmt(),
                     image.GetNumberFmt());
 }
 
 Id ImageType(EmitContext& ctx, const ImageResource& desc, Id sampled_type) {
     const auto image = desc.GetSharp(ctx.info);
-    const auto format = desc.is_atomic ? GetFormat(image) : spv::ImageFormat::Unknown;
+    const auto format = desc.is_atomic ? GetFormat(image) : (desc.is_written && ctx.profile.storage_image_formats ? GetFormat(image, false) : spv::ImageFormat::Unknown);
     const auto type = image.GetViewType(desc.is_array);
     const u32 sampled = desc.is_written ? 2 : 1;
     switch (type) {

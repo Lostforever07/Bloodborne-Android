@@ -41,7 +41,7 @@ private:
     static constexpr u64 SlotBits = 18;
     static std::atomic<u32>& Slot(u64 page) noexcept {
         static std::array<std::atomic<u32>, 1ull << SlotBits> table{};
-        return table[(page * 0x9E3779B97F4A7C15ull) >> (64 - SlotBits)];
+        return table[page & ((1ull << SlotBits) - 1)];
     }
 };
 

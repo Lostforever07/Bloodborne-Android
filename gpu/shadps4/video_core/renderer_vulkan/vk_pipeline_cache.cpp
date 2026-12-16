@@ -817,6 +817,7 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
         .needs_buffer_offsets = instance.StorageMinAlignment() > 4,
         .needs_unorm_fixup = instance.GetDriverID() == vk::DriverId::eMesaKosmickrisp,
         .needs_clip_distance_emulation = instance.GetDriverID() == vk::DriverId::eNvidiaProprietary,
+        .storage_image_formats = instance.GetDriverID() == vk::DriverId::eQualcommProprietary,
         .discard_kill = [] { const char* v = std::getenv("DS3_DISCARD_KILL"); return !v || v[0] != '0'; }(),
         .supports_shader_stencil_export = instance_.IsShaderStencilExportSupported(),
         // bbport BB_LAYER_MEMORY: buffers over nearly all memory go through the page table.

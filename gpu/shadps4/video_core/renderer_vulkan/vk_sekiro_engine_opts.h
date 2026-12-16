@@ -153,22 +153,23 @@ inline void ApplySekiroEngineOptions() {
                 }
             }
             if (validated) {
-                r[0x10f5a] = opts.ssao;
-                r[0x10f5b] = opts.mb;
-                r[0x10f5c] = opts.aa;
-                r[0x10f5e] = opts.sun;
-                r[0x10f60] = opts.above;
-                r[0x10f61] = opts.dyn;
-                r[0x10f62] = opts.lshad;
-                r[0x10f64] = opts.lens;
-                r[0x10f65] = opts.lens;
-                r[0x10f67] = opts.scat;
-                r[0x10f68] = opts.ssr;
-                r[0x10f69] = opts.sss;
-                r[0x10f6a] = opts.wrip;
-                r[0x10f6b] = opts.wphys;
-                r[0x10f71] = opts.env;
-                r[0x10f72] = opts.wet;
+                // Sekiro CS::GX::Renderer debug switches are disable flags: 0=normal(ON), 1=disabled(OFF)
+                r[0x10f5a] = opts.ssao ? 0 : 1;
+                r[0x10f5b] = opts.mb ? 0 : 1;
+                r[0x10f5c] = opts.aa ? 0 : 1;
+                r[0x10f5e] = opts.sun ? 0 : 1;
+                r[0x10f60] = opts.above ? 0 : 1;
+                r[0x10f61] = opts.dyn ? 0 : 1;
+                r[0x10f62] = opts.lshad ? 0 : 1;
+                r[0x10f64] = opts.lens ? 0 : 1;
+                r[0x10f65] = opts.lens ? 0 : 1;
+                r[0x10f67] = opts.scat ? 0 : 1;
+                r[0x10f68] = opts.ssr ? 0 : 1;
+                r[0x10f69] = opts.sss ? 0 : 1;
+                r[0x10f6a] = opts.wrip ? 0 : 1;
+                r[0x10f6b] = opts.wphys ? 0 : 1;
+                r[0x10f71] = opts.env ? 0 : 1;
+                r[0x10f72] = opts.wet ? 0 : 1;
             }
         }
     }
@@ -202,10 +203,14 @@ inline void ApplySekiroEngineOptions() {
         if (!sfx_done) {
             static int sfx_miss = 0;
             if (++sfx_miss == 40) {
-                std::printf("Sekiro EngineOptions: sfx probe p1=0x%llx p2a=0x%llx\n",
-                            (unsigned long long)p1,
-                            (unsigned long long)*reinterpret_cast<const std::uintptr_t*>(kImageBase + 0x40f1de0ull));
+                const std::uintptr_t p2v = *reinterpret_cast<const std::uintptr_t*>(kImageBase + 0x40f1de0ull);
+                uint8_t b1 = (p1 >= 0x100000000ull && p1 < 0x800000000000ull) ? *reinterpret_cast<const uint8_t*>(p1 + 0x4c7) : 255;
+                uint8_t b2 = (p2v >= 0x100000000ull && p2v < 0x800000000000ull) ? *reinterpret_cast<const uint8_t*>(p2v + 0x4c7) : 255;
+                std::printf("Sekiro EngineOptions: sfx probe p1=0x%llx (+4c7=%u) p2a=0x%llx (+4c7=%u)\n",
+                            (unsigned long long)p1, (unsigned)b1, (unsigned long long)p2v, (unsigned)b2);
                 std::fflush(stdout);
+                if (b1 <= 1) { sfx_ptr = p1; sfx_done = true; }
+                else if (b2 <= 1) { sfx_ptr = p2v; sfx_done = true; }
             }
         }
         if (sfx_done) {
