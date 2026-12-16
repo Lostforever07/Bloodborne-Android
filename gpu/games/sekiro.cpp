@@ -14,6 +14,7 @@ constexpr ShaderPair ShadowShaders[] = {
     {0x00000000dbc2282aull, 0x0000000000000000ull},
     {0x000000007732ecf4ull, 0x0000000029fa5336ull},
     {0x000000005996e154ull, 0x000000006e46e5a9ull},
+    {0x0000000011b32d37ull, 0x00000000e219ae58ull},
 };
 
 } // namespace

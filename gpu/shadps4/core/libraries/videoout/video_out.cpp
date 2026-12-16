@@ -387,7 +387,9 @@ s32 PS4_SYSV_ABI sceVideoOutWaitVblank(s32 handle) {
 
     std::unique_lock lock{port->vo_mutex};
     const auto prev_counter = port->vblank_status.count;
+    ++port->vblank_waiters; // DS3 port (0368): BB_WAKE_ONE skips the vblank wake with no waiter
     port->vblank_cv.wait(lock, [&]() { return prev_counter != port->vblank_status.count; });
+    --port->vblank_waiters;
     return ORBIS_OK;
 }
 

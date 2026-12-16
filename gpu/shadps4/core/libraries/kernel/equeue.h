@@ -186,6 +186,7 @@ private:
     std::mutex m_mutex;
     std::vector<EqueueEvent> m_events;
     std::condition_variable m_cond;
+    unsigned m_waiters = 0; ///< DS3 port (0368): threads in WaitForEvents' m_cond wait (under m_mutex)
     std::unordered_map<u64, SmallTimer> m_small_timers;
 };
 

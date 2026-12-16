@@ -323,6 +323,49 @@ u64 TwinsMaxBytes() {
     }();
     return max_bytes;
 }
+// DS3 port (0160): DS3_READBACK_MAPPED=1 - a readback of GPU-written arena memory whose newest
+// GPU write is done reads the bytes through a host mapping of the residency chunk instead of a
+// GPU copy into staging. Turnip has one queue family, so there is no readback queue, and the copy
+// went with scheduler.Finish(): the GPU thread waited for every queued submission (DS3 on the
+// Thor: 30-300 readbacks a second, 3.5 ms each, and each ended the open render pass). The bytes
+// are the same: the write's tick is waited for first, as the readback queue path does. Only
+// sparse arenas (chunks of our own memory), and only when every memory type the arena takes is
+// host-visible; anything else takes the path of before. Default off.
+bool MappedReadbacks() {
+    static const bool enabled = [] {
+        const char* env = std::getenv("DS3_READBACK_MAPPED");
+        const bool on = env && env[0] == '1';
+        std::printf("Mapped readbacks: %s (DS3_READBACK_MAPPED=1: finished GPU writes are read "
+                    "through a mapping of the arena's memory, without a GPU copy and wait)\n",
+                    on ? "on" : "off");
+        return on;
+    }();
+    return enabled;
+}
+// DS3 port (0244): DS3_READBACK_EMPTY=1 - a readback whose window holds no GPU-written bytes
+// clears the window's GPU-modified mark, as a download that found bytes does after writing them
+// back (the end of DownloadMemory). The empty return skipped that, so a page could keep the mark
+// with nothing behind it: in DS3's play the page at 0x106b900000 (below the 1080p display
+// buffer; the copy shader writes there during loads) did, it stayed out of the hot pages and was
+// protected again by every arena upload, and each guest write there (GXRenderThread, ~35 a second
+// in the Thor's first-area walk) faulted, handed an empty readback to the GPU command thread and
+// waited ~2.5 ms for its turn: 400-815 ms per 5 s. The bytes a binding writes are noted in
+// gpu_modified_ranges when it is bound, on the GPU command thread, which also runs the readback,
+// so an empty window has no GPU write in flight either. Default off.
+bool EmptyReadbackClears() {
+    static const bool enabled = [] {
+        const char* env = std::getenv("DS3_READBACK_EMPTY");
+        const bool on = env && env[0] == '1';
+        std::printf("Empty readbacks: %s (DS3_READBACK_EMPTY=1: a readback that finds no "
+                    "GPU-written bytes clears its window's GPU-modified mark)\n",
+                    on ? "on" : "off");
+        return on;
+    }();
+    return enabled;
+}
+std::atomic<u64> empty_readbacks{0}, empty_readbacks_cleared{0}, full_readbacks{0};
+std::atomic<u64> mapped_readbacks{0}, mapped_readback_bytes{0}, mapped_readback_refused{0},
+    mapped_readback_waited{0};
 std::mutex twins_mutex;
 std::map<VAddr, std::vector<u8>> twins; ///< start -> guest bytes when the twin was made
 std::atomic<u64> twin_faults{0}, twin_kept_bytes{0}, twin_guest_bytes{0};
@@ -1143,6 +1186,107 @@ void BufferCache::LayerCopyBackForCpu(VAddr address) {
     layer_read_trapped.Subtract(from, block_size);
 }
 
+bool BufferCache::ReadbackMapped(VAddr arena_base, const vk::BufferCopy* copies, size_t count,
+                                 u8* out) {
+    if (non_sparse_arenas) {
+        return false;
+    }
+    // Every memory type a chunk can come from must be host-visible (Turnip: all of them).
+    static const bool types_ok = [this] {
+        const auto& types = instance.GetMemoryProperties();
+        bool ok = arena_memory_type_bits != 0;
+        for (u32 i = 0; i < types.memoryTypeCount; ++i) {
+            if (((arena_memory_type_bits >> i) & 1) &&
+                !(types.memoryTypes[i].propertyFlags & vk::MemoryPropertyFlagBits::eHostVisible)) {
+                ok = false;
+            }
+        }
+        std::printf("Mapped readbacks: the arena's memory types are %s\n",
+                    ok ? "all host-visible" : "not all host-visible: never used");
+        return ok;
+    }();
+    if (!types_ok) {
+        return false;
+    }
+    // Blocks whose place changed since the last call: not before the GPU is past the submission
+    // being recorded now (a move's copy was recorded in it or before it).
+    if (!resident_ranges.change_log) {
+        resident_ranges.change_log = &residency_changes;
+        mapped_moved.push_back({0, ~u64{0}, scheduler.CurrentTick()}); // unknown history
+    }
+    if (!residency_changes.Empty()) {
+        const u64 tick = scheduler.CurrentTick();
+        if (mapped_moved.size() + residency_changes.Size() > 4096) {
+            mapped_moved.clear();
+            mapped_moved.push_back({0, ~u64{0}, tick});
+        } else {
+            for (const auto& change : residency_changes) {
+                mapped_moved.push_back({change.start, change.end, tick});
+            }
+        }
+        residency_changes.Clear();
+    }
+    std::erase_if(mapped_moved, [this](const MovedBlocks& moved) {
+        return scheduler.IsFree(moved.tick);
+    });
+    const auto device = instance.GetDevice();
+    const u64 atom = std::max<u64>(instance.NonCoherentAtomSize(), 1);
+    for (size_t i = 0; i < count; ++i) {
+        VAddr at = arena_base + copies[i].srcOffset;
+        const VAddr end = at + copies[i].size;
+        u8* dst = out + copies[i].dstOffset;
+        while (at < end) {
+            const u64 block = at >> block_shift;
+            const auto backing = resident_ranges.Find(block);
+            if (backing == resident_ranges.end() || in_place_blocks.Contains(block)) {
+                return false;
+            }
+            const auto memory = static_cast<VkDeviceMemory>(backing->memory);
+            const auto chunk = residency_chunks.find(memory);
+            if (chunk == residency_chunks.end()) {
+                return false; // not our memory (a shared granule, a spare block)
+            }
+            const VAddr run_end = std::min<VAddr>(end, VAddr(backing->end) << block_shift);
+            const u64 last_block = (run_end - 1) >> block_shift;
+            for (const auto& moved : mapped_moved) {
+                if (block < moved.end && moved.start <= last_block) {
+                    return false; // on the way to its place
+                }
+            }
+            const u64 bytes = run_end - at;
+            const u64 offset = ((backing->offset + (block - backing->start)) << block_shift) +
+                               (at & (VAddr(block_size) - 1));
+            if (offset + bytes > chunk->second.size) {
+                return false;
+            }
+            auto map = residency_maps.find(memory);
+            if (map == residency_maps.end()) {
+                const auto mapping = device.mapMemory(backing->memory, 0, VK_WHOLE_SIZE);
+                map = residency_maps
+                          .emplace(memory, mapping.result == vk::Result::eSuccess
+                                               ? static_cast<u8*>(mapping.value)
+                                               : nullptr)
+                          .first;
+            }
+            if (!map->second) {
+                return false;
+            }
+            // The GPU wrote these bytes: whole atoms, for a memory type that is not coherent.
+            const u64 from = Common::AlignDown(offset, atom);
+            const u64 to = std::min<u64>(Common::AlignUp(offset + bytes, atom), chunk->second.size);
+            (void)device.invalidateMappedMemoryRanges(vk::MappedMemoryRange{
+                .memory = backing->memory,
+                .offset = from,
+                .size = to - from,
+            });
+            std::memcpy(dst, map->second + offset, bytes);
+            dst += bytes;
+            at = run_end;
+        }
+    }
+    return true;
+}
+
 void BufferCache::DownloadMemory(const Buffer* arena, VAddr device_addr, u64 size) {
     boost::container::small_vector<vk::BufferCopy, 1> copies;
     u64 total_size_bytes = 0;
@@ -1163,9 +1307,33 @@ void BufferCache::DownloadMemory(const Buffer* arena, VAddr device_addr, u64 siz
         };
         gpu_modified_ranges.TakeInRange(address, size, add_download);
     });
+    // DS3 port (0244): readbacks with and without bytes, every 300 frames (also with the switch off).
+    const auto report_empty = [] {
+        if (!BbStats::enabled) {
+            return;
+        }
+        static std::atomic<u32> report_frame{0};
+        const u32 frame = BbStats::frame_number.load(std::memory_order_relaxed);
+        u32 last = report_frame.load(std::memory_order_relaxed);
+        if (frame - last >= 300 && report_frame.compare_exchange_strong(last, frame)) {
+            std::printf("Empty readbacks (300 frames): %llu found no GPU-written bytes, %llu of them "
+                        "cleared the mark (DS3_READBACK_EMPTY); %llu downloaded bytes\n",
+                        (unsigned long long)empty_readbacks.exchange(0),
+                        (unsigned long long)empty_readbacks_cleared.exchange(0),
+                        (unsigned long long)full_readbacks.exchange(0));
+        }
+    };
     if (total_size_bytes == 0) {
+        empty_readbacks.fetch_add(1, std::memory_order_relaxed);
+        if (EmptyReadbackClears()) {
+            memory_tracker->UnmarkRegionAsGpuModified(device_addr, size);
+            empty_readbacks_cleared.fetch_add(1, std::memory_order_relaxed);
+        }
+        report_empty();
         return;
     }
+    full_readbacks.fetch_add(1, std::memory_order_relaxed);
+    report_empty();
     const auto write_range = [&](VAddr guest, const u8* src, u64 bytes) {
         BbFreeCheck::Check(guest, bytes, src, BbFreeCheck::BufferDownload);
         memory->TryWriteBacking(std::bit_cast<u8*>(guest), src, bytes);
@@ -1219,7 +1387,39 @@ void BufferCache::DownloadMemory(const Buffer* arena, VAddr device_addr, u64 siz
             }
         }
     }
-    if (!fast) {
+    // DS3 port (0160, DS3_READBACK_MAPPED): no readback queue: through the chunks' mapping.
+    bool mapped = false;
+    if (!fast && write_tick != 0 && MappedReadbacks()) {
+        if (!write_done) {
+            scheduler.Wait(write_tick); // submitted, and done
+            mapped_readback_waited.fetch_add(1, std::memory_order_relaxed);
+        }
+        static thread_local std::vector<u8> host;
+        host.resize(total_size_bytes);
+        if (ReadbackMapped(arena_base, copies.data(), copies.size(), host.data())) {
+            write_back(host.data(), 0);
+            mapped = true;
+            mapped_readbacks.fetch_add(1, std::memory_order_relaxed);
+            mapped_readback_bytes.fetch_add(total_size_bytes, std::memory_order_relaxed);
+        } else {
+            mapped_readback_refused.fetch_add(1, std::memory_order_relaxed);
+        }
+        if (BbStats::enabled) {
+            static std::atomic<u32> report_frame{0};
+            const u32 frame = BbStats::frame_number.load(std::memory_order_relaxed);
+            u32 last = report_frame.load(std::memory_order_relaxed);
+            if (frame - last >= 300 && report_frame.compare_exchange_strong(last, frame)) {
+                std::printf("Mapped readbacks (300 frames): %llu through the mapping (%.1f KiB), "
+                            "%llu of them after a wait for the write's submission, %llu refused "
+                            "(the GPU copy and wait of before)\n",
+                            (unsigned long long)mapped_readbacks.exchange(0),
+                            mapped_readback_bytes.exchange(0) / 1024.0,
+                            (unsigned long long)mapped_readback_waited.exchange(0),
+                            (unsigned long long)mapped_readback_refused.exchange(0));
+            }
+        }
+    }
+    if (!fast && !mapped) {
         const auto download =
             staging_pool.Request(total_size_bytes, VideoCore::MemoryType::HostCached);
         for (auto& copy : copies) {
@@ -1240,7 +1440,7 @@ void BufferCache::DownloadMemory(const Buffer* arena, VAddr device_addr, u64 siz
                      readback_is_write ? 1 : 0,
                      std::chrono::duration<double, std::milli>(now - wait_start).count(),
                      write_tick ? (long long)(tick_before - write_tick) : -1LL, write_done ? 1 : 0,
-                     fast ? 1 : 0);
+                     fast ? 1 : mapped ? 2 : 0); // DS3 port: 2 = through the chunks' mapping
         if (!write_done && write_tick != 0) {
             // The GPU-written bindings this readback waited for (newest first).
             const u64 n = written_head.load();
@@ -2772,6 +2972,7 @@ void BufferCache::FreeEmptyResidencyChunks(u32 now) {
             repack_source = VK_NULL_HANDLE;
         }
         BbStats::residency_chunks_freed.fetch_add(1, std::memory_order_relaxed);
+        residency_maps.erase(memory); // DS3 port (0160): freeing the memory unmaps it
         instance.GetDevice().freeMemory(vk::DeviceMemory{memory});
         BbStats::residency_alloc_bytes.fetch_sub(chunk.size, std::memory_order_relaxed);
         BbStats::device_free_bytes.fetch_add(chunk.size, std::memory_order_relaxed);

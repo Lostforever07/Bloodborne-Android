@@ -60,16 +60,27 @@ class TrackedIntervalList : public IntervalList<IV> {
 public:
     void Add(IV value) {
         ++generation;
+        if (change_log) {
+            change_log->Add({value.start, value.end});
+        }
         IntervalList<IV>::Add(value);
     }
     void Subtract(u64 start, u64 end) {
         ++generation;
+        if (change_log) {
+            change_log->Add({start, end});
+        }
         IntervalList<IV>::Subtract(start, end);
     }
     void Clear() {
         ++generation;
+        if (change_log) {
+            change_log->Add({0, ~u64{0}});
+        }
         IntervalList<IV>::Clear();
     }
+    /// DS3 port (0160): when set, every range added or taken out is noted there too.
+    IntervalList<>* change_log = nullptr;
     static inline u64 generation = 1;
 };
 
@@ -834,6 +845,21 @@ private:
         u32 filled_second = 0;         ///< when the arena repack last moved blocks into it
     };
     std::unordered_map<VkDeviceMemory, ResidencyChunk> residency_chunks;
+    /// DS3 port (0160, DS3_READBACK_MAPPED=1): host mappings of residency chunks, made at the
+    /// first readback from each and dropped when the chunk is freed (null: mapping failed).
+    std::unordered_map<VkDeviceMemory, u8*> residency_maps;
+    /// Copies the arena ranges `copies` (source offsets from `arena_base`, destination offsets
+    /// into `out`) from the host mapping of the memory behind them. False, with nothing useful
+    /// in `out`, when a range is not in a residency chunk that can be mapped.
+    bool ReadbackMapped(VAddr arena_base, const vk::BufferCopy* copies, size_t count, u8* out);
+    /// Blocks whose residency changed (bound, moved, evicted) and the submission being recorded
+    /// when ReadbackMapped saw the change: until the GPU is past it, their bytes may still be on
+    /// the way to their new place, so they are not read through the mapping.
+    struct MovedBlocks {
+        u64 start, end, tick;
+    };
+    IntervalList<> residency_changes;
+    std::vector<MovedBlocks> mapped_moved;
     u32 idle_scan_second = 0;
     u32 last_evacuation = 0; ///< ProcessIdleBlocks: when a chunk was last emptied
     u32 block_size{};

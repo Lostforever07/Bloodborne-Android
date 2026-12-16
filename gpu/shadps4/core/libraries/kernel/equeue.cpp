@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 #include <magic_enum/magic_enum.hpp>
+#include "bbport_wake_one.h" // DS3 port (0368)
 
 #include "common/assert.h"
 #include "common/debug.h"
@@ -198,14 +199,19 @@ int EqueueInternal::WaitForEvents(OrbisKernelEvent* ev, int num, const OrbisKern
         return count > 0;
     };
 
+    // DS3 port (0368): waiters counted for BB_WAKE_ONE (TriggerEvent skips the wake with none).
     if (micros == 0) {
         // Wait indefinitely for events
         std::unique_lock lock{m_mutex};
+        ++m_waiters;
         m_cond.wait(lock, predicate);
+        --m_waiters;
     } else {
         // Wait up until the timeout value
         std::unique_lock lock{m_mutex};
+        ++m_waiters;
         m_cond.wait_for(lock, std::chrono::microseconds(micros), predicate);
+        --m_waiters;
     }
 
     return count;
@@ -213,6 +219,7 @@ int EqueueInternal::WaitForEvents(OrbisKernelEvent* ev, int num, const OrbisKern
 
 bool EqueueInternal::TriggerEvent(u64 ident, s16 filter, void* trigger_data) {
     bool has_found = false;
+    bool wake = true; // DS3 port (0368)
     {
         std::scoped_lock lock{m_mutex};
         for (auto& event : m_events) {
@@ -230,8 +237,18 @@ bool EqueueInternal::TriggerEvent(u64 ident, s16 filter, void* trigger_data) {
                 has_found = true;
             }
         }
+        if (BbWakeOne::On()) {
+            // DS3 port (0368): no matching event changes nothing a waiter could take; with no waiter (counted under
+            // m_mutex) nobody sleeps, and a later waiter finds the event before it waits.
+            wake = has_found && m_waiters != 0;
+            BbWakeOne::Count(!has_found ? BbWakeOne::EqueueNoEvent
+                             : wake     ? BbWakeOne::EqueueWake
+                                        : BbWakeOne::EqueueNoWaiter);
+        }
     }
-    m_cond.notify_one();
+    if (wake) {
+        m_cond.notify_one();
+    }
     return has_found;
 }
 

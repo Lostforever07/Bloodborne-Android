@@ -314,6 +314,13 @@ export BB_COPYFILTER_BATCH="${BB_COPYFILTER_BATCH:-1}"
 export BB_PREP_SKIP_PASSED="${BB_PREP_SKIP_PASSED:-1}"
 export BB_RO_MERGE="${BB_RO_MERGE:-1}"
 export DS3_STORE_NONE="${DS3_STORE_NONE:-1}"
+export DS3_READBACK_MAPPED="${DS3_READBACK_MAPPED:-1}"
+export DS3_READBACK_EMPTY="${DS3_READBACK_EMPTY:-1}"
+export BB_WAKE_ONE="${BB_WAKE_ONE:-1}"
+export BB_DISPATCH_CACHE="${BB_DISPATCH_CACHE:-1}"
+export BB_HLE_FAST="${BB_HLE_FAST:-1}"
+export BB_SEKIRO_GRASS_DENSITY="${BB_SEKIRO_GRASS_DENSITY:-50}"
+[ "$(setting effect_motion_blur)" = 0 ] && export BB_SEKIRO_SKIP_MOTION_BLUR="${BB_SEKIRO_SKIP_MOTION_BLUR:-1}"
 # The game's language (language: a PS4 system language id, 1 English US when missing or unknown; the game reads
 # it at start). BB_LANGUAGE in bionic-local.sh overrides.
 if [ -z "${BB_LANGUAGE:-}" ]; then

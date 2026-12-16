@@ -35,6 +35,7 @@ struct VideoOutPort {
     std::mutex port_mutex;
     std::condition_variable vo_cv;
     std::condition_variable vblank_cv;
+    unsigned vblank_waiters = 0; ///< DS3 port (0368): threads in sceVideoOutWaitVblank (under vo_mutex)
     int flip_rate = 0;
     int prev_index = -1;
     // bbport: flips submitted but not yet processed by the present thread, per buffer. The flip

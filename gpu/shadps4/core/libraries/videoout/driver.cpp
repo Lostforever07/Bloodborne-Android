@@ -27,6 +27,7 @@
 #include "bbport_fault.h"
 #include "bbport_heap_sites.h"
 #include "bbport_wait_trace.h"
+#include "bbport_wake_one.h" // DS3 port (0368)
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
 #include "video_core/buffer_cache/buffer.h"
 #include "common/debug.h"
@@ -1376,6 +1377,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
             }
         }
 
+        bool vblank_wake = false; // DS3 port (0368): BB_WAKE_ONE, the wake after the unlock
         {
             // Needs lock here as can be concurrently read by `sceVideoOutGetVblankStatus`
             std::scoped_lock lock{main_port.vo_mutex};
@@ -1397,8 +1399,19 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
             vblank_status.count++;
             vblank_status.process_time = Libraries::Kernel::sceKernelGetProcessTime();
             vblank_status.tsc = Libraries::Kernel::sceKernelReadTsc();
+            if (BbWakeOne::On()) {
+                // DS3 port (0368): every waiter must see this vblank, so all are woken, but only when one waits
+                // (counted under vo_mutex by sceVideoOutWaitVblank), and after the unlock.
+                vblank_wake = main_port.vblank_waiters != 0;
+                BbWakeOne::Count(vblank_wake ? BbWakeOne::VblankWake : BbWakeOne::VblankSkip);
+            } else {
+                main_port.vblank_cv.notify_all();
+            }
+        }
+        if (vblank_wake) {
             main_port.vblank_cv.notify_all();
         }
+        BbWakeOne::Tick();
 
         if (!immediate_flips || main_port.flip_rate != 0) {
             timer.End();

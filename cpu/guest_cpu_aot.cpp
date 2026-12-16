@@ -109,6 +109,15 @@ struct Engine {
     struct Slot { std::atomic<uint32_t> key; uint32_t index; };
     Slot* table = nullptr;
     uint32_t mask = 0, shift = 0;
+    // BB_DISPATCH_CACHE (issue #24): a direct-mapped cache in front of the table for bbr_dispatch and bbr_dispatch_tail. An entry is one
+    // word, key << 32 | (unit's code - dbase), so a reader never sees half of an entry (0: empty; keys start at 1). It holds the unit's
+    // own code (units[i].fn), never fns[i]: when a patch variant is active the unit's entry check sends it to bbr_dirty_entry, the path
+    // a direct call takes, so a variant switch needs nothing here. Only with the entry check (dirty_flags): without it DirtyOne removes
+    // keys from the table, and a cached unit would outlive its key.
+    std::atomic<uint64_t>* dcache = nullptr;
+    uint32_t dshift = 32;
+    uintptr_t dbase = 0;
+    std::atomic<bool> dcache_on {false};   // BB_DISPATCH_CACHE_FLIP switches it at run time
     // units sorted by host address, for guest_cpu_signal_regs.
     struct Where { uintptr_t fn; uint32_t vaddr; };
     std::vector<Where> by_address;
@@ -126,6 +135,10 @@ struct Engine {
     size_t stub_bytes = 0;
     size_t stub_stride = 16;
     void* const* stub_fns = nullptr;
+    // BB_HLE_FAST=1 (0411, issue #24): bbr_dispatch and bbr_dispatch_tail run a host function whose stub they are given straight
+    // away (HostCallFast) instead of through Slow. Set once in guest_cpu_init, before any guest code; off with BB_AOT_TRACE or
+    // BB_GUEST_PROF (their bookkeeping lives in Slow and HostCall).
+    bool hle_fast = false;
     // Code the guest may run besides the image (guest_cpu_code ranges).
     std::vector<std::pair<uintptr_t, size_t>> ranges;
     bool stats = false;
@@ -172,6 +185,8 @@ inline double TicksPerSecond() {
 std::atomic<uint64_t> plt_hops {0};
 std::atomic<uint64_t> unaligned_atomics {0};
 std::atomic<uint64_t> unwound_runs {0};
+std::atomic<uint64_t> dcache_fills {0};   // BB_AOT_STATS only (hits = unit entries via the dispatcher - fills)
+std::atomic<uint64_t> hle_fast_calls {0}, hle_slow_calls {0};   // BB_AOT_STATS only (0411): host function calls by lane
 
 void RegisterThread(Thread* t) {
     Thread* head = E.threads.load();
@@ -189,6 +204,11 @@ void Report(const char* why) {
                  (unsigned long long)E.count, (unsigned long long)E.dirty_count.load(), (unsigned long long)E.dirty_unchecked.load(),
                  (unsigned long long)unit, (unsigned long long)host, (unsigned long long)plt_hops.load(),
                  (unsigned long long)unaligned_atomics.load(), (unsigned long long)unwound_runs.load());
+    if (E.dcache)
+        std::fprintf(stderr, "  dispatch cache: %u entries, %llu fills from the table\n", 1u << (32 - E.dshift),
+                     (unsigned long long)dcache_fills.load());
+    std::fprintf(stderr, "  HLE fast lane %s: %llu host function calls on it, %llu through Slow\n", E.hle_fast ? "on" : "off",
+                 (unsigned long long)hle_fast_calls.load(), (unsigned long long)hle_slow_calls.load());
     static uint64_t last = 0;
     const uint64_t now = Ticks();
     const double window = last ? double(now - last) : 0;
@@ -231,6 +251,75 @@ inline UnitFn Lookup(uint64_t offset) {
         if (k == 0) return nullptr;
         h = (h + 1) & E.mask;
     }
+}
+
+// The dispatch cache's miss: probe the table as Lookup does and fill the entry with the unit's own code. Out of line, so that the
+// dispatchers keep the frame they had without the cache.
+[[gnu::noinline]] UnitFn FillCached(uint64_t offset) {
+    const uint32_t key = uint32_t(offset) + 1;
+    const uint32_t mixed = key * 0x9E3779B1u;
+    uint32_t h = mixed >> E.shift;
+    for (;;) {
+        const uint32_t k = E.table[h].key.load(std::memory_order_relaxed);
+        if (k == key) {
+            const uint32_t index = E.table[h].index;
+            E.dcache[mixed >> E.dshift].store(uint64_t(key) << 32 | uint32_t(reinterpret_cast<uintptr_t>(E.units[index].fn) - E.dbase),
+                                              std::memory_order_relaxed);
+            if (E.stats) dcache_fills.fetch_add(1, std::memory_order_relaxed);
+            return E.fns[index];
+        }
+        if (k == 0) return nullptr;
+        h = (h + 1) & E.mask;
+    }
+}
+// Lookup through the dispatch cache: a hit is one load of a 64 KiB array.
+[[gnu::always_inline]] inline UnitFn LookupCached(uint64_t offset) {
+    const uint32_t key = uint32_t(offset) + 1;
+    const uint64_t v = E.dcache[(key * 0x9E3779B1u) >> E.dshift].load(std::memory_order_relaxed);
+    if (__builtin_expect(uint32_t(v >> 32) == key, 1)) return reinterpret_cast<UnitFn>(E.dbase + uint32_t(v));
+    return FillCached(offset);
+}
+[[gnu::always_inline]] inline UnitFn DispatchLookup(uint64_t offset) {
+    return E.dcache && E.dcache_on.load(std::memory_order_relaxed) ? LookupCached(offset) : Lookup(offset);
+}
+
+// BB_DISPATCH_CACHE: unset, empty or 0 = off; 1 = 8192 entries (64 KiB); 8..16 = 2^n entries.
+// BB_DISPATCH_CACHE_FLIP=<s> (a test): the cache is switched off and on every s seconds, each switch logged with the wall-clock time.
+void FlipDispatchCache(unsigned every) {
+    pthread_setname_np(pthread_self(), "bb:dcache-flip");
+    for (;;) {
+        std::this_thread::sleep_for(std::chrono::seconds(every));
+        const bool on = !E.dcache_on.load(std::memory_order_relaxed);
+        E.dcache_on.store(on, std::memory_order_relaxed);
+        timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        std::fprintf(stderr, "AOT: dispatch cache %s at %lld.%03ld\n", on ? "on" : "off", (long long)ts.tv_sec, ts.tv_nsec / 1000000);
+    }
+}
+void SetupDispatchCache() {
+    const char* v = std::getenv("BB_DISPATCH_CACHE");
+    if (!v || !*v || std::strcmp(v, "0") == 0) return;
+    int bits = std::atoi(v);
+    if (bits == 1) bits = 13;
+    if (bits < 8 || bits > 16) { std::fprintf(stderr, "AOT: BB_DISPATCH_CACHE=%s: not 0, 1 or 8..16; the dispatch cache stays off\n", v); return; }
+    if (!E.dirty_flags) { std::fprintf(stderr, "AOT: dispatch cache off: the library has no unit entry check (old tool)\n"); return; }
+    uintptr_t lo = ~uintptr_t(0), hi = 0;
+    for (uint64_t i = 0; i < E.count; ++i) {
+        const auto fn = reinterpret_cast<uintptr_t>(E.units[i].fn);
+        lo = std::min(lo, fn);
+        hi = std::max(hi, fn);
+    }
+    if (E.count == 0 || hi - lo >= (uintptr_t(1) << 32)) { std::fprintf(stderr, "AOT: dispatch cache off: units span 4 GiB or more\n"); return; }
+    auto* c = static_cast<std::atomic<uint64_t>*>(std::calloc(size_t(1) << bits, sizeof(uint64_t)));
+    if (!c) return;
+    E.dbase = lo;
+    E.dshift = 32 - uint32_t(bits);
+    E.dcache = c;
+    E.dcache_on.store(true, std::memory_order_relaxed);
+    const char* flip = std::getenv("BB_DISPATCH_CACHE_FLIP");
+    const int every = flip ? std::atoi(flip) : 0;
+    std::printf("AOT: dispatch cache on: %u entries (BB_DISPATCH_CACHE=%s)%s\n", 1u << bits, v, every > 0 ? ", switched every BB_DISPATCH_CACHE_FLIP s" : "");
+    if (every > 0) std::thread(FlipDispatchCache, unsigned(every)).detach();
 }
 
 bool BuildTable() {
@@ -368,6 +457,32 @@ void* StubFunction(uint64_t target) {
     const uint64_t offset = target - E.stub_base;
     if (offset < E.stub_bytes && offset % E.stub_stride == 0 && E.stub_fns) return E.stub_fns[offset / E.stub_stride];
     return nullptr;
+}
+
+// BB_HLE_FAST=1 (0411): a guest call of a host function straight from bbr_dispatch / bbr_dispatch_tail. An import's PLT stub is
+// a unit that loads its GOT slot (every call: a slot rebound at run time is seen at once) into rip and tail-calls
+// bbr_dispatch_tail, which sees the host function's stub, an address outside the image. The stub table is read exactly as
+// StubFunction reads it (16-byte slots, fixed since bbnative::InitStubs); nothing is cached. HostCall's work without the parts
+// that only BB_AOT_TRACE, BB_GUEST_PROF (both turn this lane off) and BB_AOT_STATS use, and without the guest rsp note:
+// guest_rsp_at_host_call is only ever read to be put back, so leaving it as it was is the same as noting and restoring it.
+// Out of line, called in tail position, so the dispatchers keep their frame.
+[[gnu::noinline]] void HostCallFast(GuestState* s, void* fn) {
+    if (E.stats) {   // statistics: HostCall keeps counting host calls and host time per thread
+        hle_fast_calls.fetch_add(1, std::memory_order_relaxed);
+        HostCall(s, fn, Current());
+        return;
+    }
+    const uint64_t sp = s->gregs[RSP];
+    const uint64_t ret = *reinterpret_cast<const uint64_t*>(sp);
+    CallHostFn(s, fn);
+    s->gregs[RSP] = sp + 8;
+    s->rip = ret;
+}
+// The stub's host function when `target` is a host-function stub, else null (then Slow decides, as without the lane).
+[[gnu::always_inline]] inline void* FastStub(uint64_t target) {
+    const uint64_t offset = target - E.stub_base;
+    if (offset >= E.stub_bytes || (offset & 15)) return nullptr;
+    return E.stub_fns[offset >> 4];
 }
 
 // -------------------------------------------------------------------------- granular entries, misses, strict mode ----
@@ -620,6 +735,7 @@ bool IsUnitEntry(uint64_t offset) {
     Thread* t = Current();
     for (unsigned hops = 0;; ++hops) {
         if (void* fn = StubFunction(target)) {
+            if (E.stats) hle_slow_calls.fetch_add(1, std::memory_order_relaxed);
             HostCall(s, fn, t);
             return;
         }
@@ -993,6 +1109,7 @@ void Load(const char* path) {
     E.stats = std::getenv("BB_AOT_STATS") != nullptr;
     E.trace = std::getenv("BB_AOT_TRACE") != nullptr;
     if (!BuildTable()) { std::fprintf(stderr, "AOT: cannot build the dispatch table\n"); return; }
+    SetupDispatchCache();
     if (E.dirty_flags)  // units the tool could not lower completely start dirty
         for (uint64_t i = 0; i < E.count; ++i)
             if (E.dirty_flags[i]) { E.dirty[i] = 1; ++E.trap_units; }
@@ -1015,11 +1132,13 @@ void OpenImage(uintptr_t base, size_t size) {
 BBR_EXPORT void bbr_dispatch(GuestState* s, uint64_t target) {
     const uint64_t offset = target - E.base;
     if (__builtin_expect(offset < E.size, 1)) {
-        if (UnitFn fn = Lookup(offset)) {
+        if (UnitFn fn = DispatchLookup(offset)) {
             if (E.stats) ++Current()->unit_dispatch;
             fn(s);
             return;
         }
+    } else if (E.hle_fast) {   // 0411: a host function's stub (an import called through a pointer)
+        if (void* host = FastStub(target)) return HostCallFast(s, host);
     }
     Slow(s, target, false);
 }
@@ -1051,7 +1170,7 @@ BBR_EXPORT void bbr_dispatch_tail(GuestState* s) {
     const uint64_t target = s->rip;
     const uint64_t offset = target - E.base;
     if (__builtin_expect(offset < E.size, 1)) {
-        if (UnitFn fn = Lookup(offset)) {
+        if (UnitFn fn = DispatchLookup(offset)) {
             if (E.stats) ++Current()->unit_dispatch;
             [[clang::musttail]] return fn(s);
         }
@@ -1060,6 +1179,8 @@ BBR_EXPORT void bbr_dispatch_tail(GuestState* s) {
             s->_pad1 = 1;
             [[clang::musttail]] return fn(s);
         }
+    } else if (E.hle_fast) {   // 0411: a host function's stub (an import's PLT stub jumped through its GOT slot)
+        if (void* host = FastStub(target)) return HostCallFast(s, host);
     }
     Slow(s, target, true);
 }
@@ -1361,6 +1482,14 @@ void guest_cpu_init(void* (*map)(size_t size, int prot)) {
     }
     E.stub_fns = bbnative::Stubs(&E.stub_base, &E.stub_bytes);
     E.stub_stride = 16;
+    {   // 0411: BB_HLE_FAST=1 turns the HLE fast lane on (off by default until measured)
+        const char* hf = std::getenv("BB_HLE_FAST");
+        const bool want = hf && std::strcmp(hf, "1") == 0;
+        const bool can = E.stub_fns && E.stub_bytes && !E.trace && !E.gprof;
+        E.hle_fast = want && can;
+        std::printf("AOT: HLE fast lane %s\n", E.hle_fast ? "on (BB_HLE_FAST=1)"
+                    : want ? "off: BB_AOT_TRACE or BB_GUEST_PROF is set (or no host-function stubs)" : "off (BB_HLE_FAST=1 turns it on)");
+    }
     if (E.stats) {
         std::atexit([] { Report("exit"); });
         std::thread(StatsThread).detach();

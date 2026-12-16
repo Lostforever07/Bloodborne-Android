@@ -1912,18 +1912,43 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
     const auto [vertex_offset, instance_offset] = GetDrawOffsets(regs, vs_info, fetch_shader);
 
     const vk::Pipeline handle = pipeline->Handle();
-    const u32 num_indices = regs.num_indices;
-    const u32 num_instances = regs.num_instances.NumInstances();
+    u32 num_indices = regs.num_indices;
+    u32 num_instances = regs.num_instances.NumInstances();
     const u32 first_vertex = vertex_offset;
     const u32 first_instance = instance_offset;
     const auto* ps_info = pipeline->GetStages()[u32(Shader::SwStage::Fragment)];
+    const u64 ps_hash = ps_info ? ps_info->pgm_hash : 0;
+    static const bool sekiro_skip_mblur = [] {
+        const char* e = std::getenv("BB_SEKIRO_SKIP_MOTION_BLUR");
+        return e && e[0] == '1';
+    }();
+    static const u32 sekiro_grass_pct = [] {
+        const char* e = std::getenv("BB_SEKIRO_GRASS_DENSITY");
+        if (!e || !*e) return 100u;
+        int v = std::atoi(e);
+        return u32(v < 0 ? 0 : (v > 100 ? 100 : v));
+    }();
+    bool sekiro_skip_draw = false;
+    if (sekiro_skip_mblur && ps_hash == 0x000000003192de9full) {
+        sekiro_skip_draw = true;
+    } else if (sekiro_grass_pct < 100u && ps_hash == 0x00000000b0b588bcull) {
+        if (sekiro_grass_pct == 0u) {
+            sekiro_skip_draw = true;
+        } else if (num_instances > 1u) {
+            num_instances = std::max(1u, (num_instances * sekiro_grass_pct) / 100u);
+        } else if (num_indices >= 6u) {
+            u32 trimmed = (num_indices * sekiro_grass_pct) / 100u;
+            trimmed -= (trimmed % 3u);
+            num_indices = std::max(3u, trimmed);
+        }
+    }
     const Breadcrumbs::Crumb crumb{
         .kind = is_indexed ? Breadcrumbs::Kind::DrawIndexed : Breadcrumbs::Kind::Draw,
-        .hash = {vs_info.pgm_hash, ps_info ? ps_info->pgm_hash : 0},
+        .hash = {vs_info.pgm_hash, ps_hash},
         .program = {vs_info.ProgramBase(), ps_info ? ps_info->ProgramBase() : 0},
         .count = {num_indices, num_instances, 0},
     };
-    if (!DrawHasNoEffect(pipeline, state)) {
+    if (!sekiro_skip_draw && !DrawHasNoEffect(pipeline, state)) {
         scheduler.RecordCrumb(crumb, [=](vk::CommandBuffer cmdbuf) {
             cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, handle);
             if (is_indexed) {
