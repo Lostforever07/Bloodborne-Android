@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include "games/game_profile.h"
+#include "game_profile.h"
 
 namespace Vulkan {
 
