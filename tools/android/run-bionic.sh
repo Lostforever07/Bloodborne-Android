@@ -263,8 +263,8 @@ if [ -z "${BB_GC_BUDGET_MB:-}" ]; then
     echo "Texture budget: $gc_budget_mb MB (MemAvailable $mem_avail_mb MB of $mem_total_mb MB, direct memory $dmem_mb MB, reserve 1536 MB; live, BB_GC_ADAPT=0 keeps it)"
 else
     mem_total_mb=$(meminfo_mb MemTotal)
-    if [ "$mem_total_mb" -ge 8192 ] && [ "$BB_GC_BUDGET_MB" -lt 2560 ]; then
-        BB_GC_BUDGET_MB=2560
+    if [ "$mem_total_mb" -ge 8192 ] && [ "$BB_GC_BUDGET_MB" -lt 1792 ]; then
+        BB_GC_BUDGET_MB=1792
         echo "Texture budget: $BB_GC_BUDGET_MB MB (raised from low env cap for ${mem_total_mb} MB RAM)"
     else
         echo "Texture budget: $BB_GC_BUDGET_MB MB (set by the environment)"
