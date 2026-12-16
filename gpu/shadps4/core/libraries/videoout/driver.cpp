@@ -1,3 +1,7 @@
+#include <unordered_map>
+#include <vector>
+#include <string>
+#include <algorithm>
 // SPDX-FileCopyrightText: Copyright 2025-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
@@ -472,6 +476,57 @@ static void PrintMemorySplit() {
                 (unsigned long long)(BbGuestMemory::ChunkBytes() >> 20),
                 BbGuestMemory::Unified() ? " (unified: shared with the GPU)" : "", rss >> 10, pss >> 10,
                 anon >> 10, shared >> 10, priv_dirty >> 10, swap >> 10);
+    if ((rss + swap) > (5500ull << 10)) {
+        if (FILE* sf = std::fopen("/proc/self/smaps", "r")) {
+            struct VmaAgg { unsigned long long rss = 0, pss = 0, swap = 0, swappss = 0, anon = 0, count = 0; };
+            std::unordered_map<std::string, VmaAgg> by_name;
+            char line[512];
+            std::string cur_name;
+            unsigned long long cr = 0, cp = 0, cs = 0, csp = 0, ca = 0;
+            bool in_vma = false;
+            auto flush = [&]() {
+                if (!in_vma) return;
+                auto& a = by_name[cur_name];
+                a.rss += cr; a.pss += cp; a.swap += cs; a.swappss += csp; a.anon += ca; a.count++;
+            };
+            while (std::fgets(line, sizeof(line), sf)) {
+                if (line[0] != ' ' && std::strchr(line, '-') && std::strchr(line, ':') == nullptr) {
+                    flush();
+                    cr = cp = cs = csp = ca = 0;
+                    in_vma = true;
+                    size_t len = std::strlen(line);
+                    while (len && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = 0;
+                    int cols = 0;
+                    const char* q = line;
+                    while (*q && cols < 5) {
+                        while (*q && *q != ' ') ++q;
+                        while (*q == ' ') ++q;
+                        ++cols;
+                    }
+                    cur_name = (*q) ? q : "[anon-unnamed]";
+                } else {
+                    unsigned long long v = 0;
+                    if (std::sscanf(line, "Rss: %llu", &v) == 1) cr = v;
+                    else if (std::sscanf(line, "Pss: %llu", &v) == 1) cp = v;
+                    else if (std::sscanf(line, "Swap: %llu", &v) == 1) cs = v;
+                    else if (std::sscanf(line, "SwapPss: %llu", &v) == 1) csp = v;
+                    else if (std::sscanf(line, "Anonymous: %llu", &v) == 1) ca = v;
+                }
+            }
+            flush();
+            std::fclose(sf);
+            std::vector<std::pair<std::string, VmaAgg>> agg(by_name.begin(), by_name.end());
+            std::sort(agg.begin(), agg.end(), [](const auto& a, const auto& b) {
+                return (a.second.pss + a.second.swappss) > (b.second.pss + b.second.swappss);
+            });
+            std::printf("Top VMAs by Rss+Swap (grouped):\n");
+            for (size_t i = 0; i < agg.size() && i < 8; ++i) {
+                const auto& [name, a] = agg[i];
+                std::printf("  [%llu VMAs] Pss=%llu SwapPss=%llu Rss=%llu Swap=%llu Anon=%llu MiB  %s\n",
+                            a.count, a.pss >> 10, a.swappss >> 10, a.rss >> 10, a.swap >> 10, a.anon >> 10, name.c_str());
+            }
+        }
+    }
     {
         const auto mib = [](const std::atomic<std::uint64_t>& v) {
             return (unsigned long long)(v.load(std::memory_order_relaxed) >> 20);
