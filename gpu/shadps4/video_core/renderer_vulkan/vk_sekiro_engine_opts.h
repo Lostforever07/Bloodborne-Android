@@ -41,11 +41,21 @@ inline void ApplySekiroEngineOptions() {
     static const uint8_t v_env = env_flag("BB_SEKIRO_OPT_ENV_REFLECT", 0);
     static const uint8_t v_wet = env_flag("BB_SEKIRO_OPT_WET", 0);
 
-    constexpr std::uintptr_t kImageBase = 0x800000000ull;
-    constexpr std::uintptr_t kRendererPtrAddr = kImageBase + 0x4107430ull;
+    static const std::uintptr_t kImageBase = [] {
+        const char* e = std::getenv("BB_SEKIRO_IMAGE_BASE");
+        return (e && *e) ? (std::uintptr_t)std::strtoull(e, nullptr, 0) : (std::uintptr_t)0x800000000ull;
+    }();
+    const std::uintptr_t kRendererPtrAddr = kImageBase + 0x4107430ull;
 
     const std::uintptr_t ptr = *reinterpret_cast<const std::uintptr_t*>(kRendererPtrAddr);
     if (ptr < 0x100000000ull || ptr >= 0x800000000000ull || (ptr & 7ull) != 0) {
+        static int null_logs = 0;
+        if (null_logs++ == 20) {
+            std::printf("Sekiro EngineOptions: waiting on base=0x%llx addr=0x%llx val=0x%llx\n",
+                        (unsigned long long)kImageBase, (unsigned long long)kRendererPtrAddr,
+                        (unsigned long long)ptr);
+            std::fflush(stdout);
+        }
         return;
     }
 
@@ -63,17 +73,19 @@ inline void ApplySekiroEngineOptions() {
         for (uint32_t off : kOffs) {
             if (r[off] > 1) {
                 rejected = true;
-                std::fprintf(stderr,
+                std::printf(
                              "Sekiro EngineOptions: sanity check failed at ptr=0x%llx +0x%x val=%u\n",
                              (unsigned long long)ptr, off, (unsigned)r[off]);
+                std::fflush(stdout);
                 return;
             }
         }
         validated = true;
-        std::fprintf(stderr,
+        std::printf(
                      "Sekiro EngineOptions: verified renderer=0x%llx init[ssao=%u mb=%u aa=%u sun=%u lshad=%u scat=%u ssr=%u]\n",
                      (unsigned long long)ptr, r[0x10f5a], r[0x10f5b], r[0x10f5c],
                      r[0x10f5e], r[0x10f62], r[0x10f67], r[0x10f68]);
+        std::fflush(stdout);
     }
 
     r[0x10f5a] = v_ssao;

@@ -1965,11 +1965,11 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
             }
             if (!found) {
                 diag_seen[diag_n++] = vs_info.pgm_hash;
-                std::fprintf(stderr, "Sekiro LOD diag: vs=%016llx prim=%d restart=%u fmt=%d stride=%u size=%u idx=%u is16=%d\n",
+                std::printf("Sekiro LOD diag: vs=%016llx prim=%d restart=%u fmt=%d stride=%u size=%u idx=%u is16=%d\n",
                             (unsigned long long)vs_info.pgm_hash, (int)regs.primitive_type,
                             (unsigned)regs.enable_primitive_restart, (int)sekiro_vb0_fmt,
                             (unsigned)sekiro_vb0_stride, (unsigned)sekiro_vb0_size,
-                            (unsigned)num_indices, (int)sekiro_ib_is16);
+                            (unsigned)num_indices, (int)sekiro_ib_is16); std::fflush(stdout);
             }
         }
     }

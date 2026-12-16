@@ -1085,6 +1085,7 @@ int main(int argc, char **argv) {
                     memcpy(image + 0x3e29d44ULL, &nw, 4);
                     memcpy(image + 0x3e29d48ULL, &nh, 4);
                     printf("Sekiro patch: internal resolution 1920x1080 -> %ux%u (+0x3e29d44)\n", nw, nh);
+                    { char ibuf[32]; snprintf(ibuf, sizeof(ibuf), "0x%llx", (unsigned long long)(uintptr_t)image); setenv("BB_SEKIRO_IMAGE_BASE", ibuf, 1); printf("Sekiro image base: %s (size=0x%llx)\n", ibuf, (unsigned long long)size); fflush(stdout); }
                 }
             }
         }
