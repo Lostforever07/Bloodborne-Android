@@ -782,7 +782,9 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
     group_use.assign(u64{1} << (ADDRESS_SPACE_BITS - USE_GROUP_BITS), 0);
     group_demoted.assign(group_use.size(), 0);
     group_tick.assign(group_use.size(), 0);
-    if (CopyQueueEnabled()) {
+    // DS3 port (S10 memory, step 5): the FIFO runs only with sparse arenas (CopyFifoActive), and
+    // this table (one u32 per block of the 40-bit space: 256 MiB) is zero-filled, so resident.
+    if (CopyQueueEnabled() && !non_sparse_arenas) {
         copy_fifo_seq.assign(u64{1} << (ADDRESS_SPACE_BITS - block_shift), 0);
     }
     layer_group_use.assign(group_use.size(), 0);
@@ -2463,7 +2465,7 @@ void BufferCache::ReturnQueuedCopies(u32 now) {
         return;
     }
     copy_fifo_scan_tick = tick;
-    const u32 idle_seconds = VramIdleSeconds(); // 0: no idle test (the oldest go whatever their use)
+    u32 idle_seconds = VramIdleSeconds(); // 0: no idle test (the oldest go whatever their use)
     if (!copy_fifo_logged) {
         copy_fifo_logged = true;
         std::printf("VRAM copies: FIFO queue, cap %llu MiB, idle >= %u s\n",
@@ -2478,6 +2480,15 @@ void BufferCache::ReturnQueuedCopies(u32 now) {
     BbStats::vram_copy_bytes.store(bytes, std::memory_order_relaxed);
     BbStats::vram_copy_queue_length.store(copy_fifo.size(), std::memory_order_relaxed);
     const u64 cap = CopyCapBytes(), low = cap - cap / 10;
+    // DS3 port: the cap held only for copies idle BB_VRAM_IDLE_SECONDS (20 s on the phones):
+    // walking DS3's world binds 1.7 GiB of them within any 20 s, so the Thor sat at 3.5x the
+    // 512 MiB cap all session ("nothing idle for 20 s") while the system swapped. Over the cap the
+    // idle time shortens by the excess (idle x cap / in use), to 2 s at least: CompactResidency's
+    // margin (RecentCopy), with BoundRecently and GPU-only data still excluded below. A copy
+    // returned too soon is uploaded again at its next binding (and is the newest in the queue).
+    if (idle_seconds > 2 && bytes > cap) {
+        idle_seconds = std::max<u32>(2, static_cast<u32>(u64{idle_seconds} * cap / bytes));
+    }
     if (bytes > cap) {
         copy_fifo_draining = true;
     } else if (bytes <= low) {

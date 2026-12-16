@@ -644,7 +644,12 @@ public:
         }
         first = last = nullptr;
         used = 0;
+        oversized.clear();
     }
+
+    /// DS3 port: record data too large for a chunk (Scheduler::RecordData), on the heap: owned by
+    /// the chunk that holds the command using it, freed once the chunk's commands ran.
+    std::vector<std::unique_ptr<std::byte[]>> oversized;
 
     [[nodiscard]] bool Empty() const noexcept {
         return first == nullptr;
@@ -809,17 +814,25 @@ public:
         ProducerScope producer{*this, "Record"};
         if (workers.empty() || direct_mode) {
             func(current_cmdbuf);
+            oversized_pending.clear(); // DS3 port: the command that used it has run
+            oversized_group = false;
             return;
         }
         if (BbToggle::Disabled(BbToggle::ThreadedRecording)) {
             EnterDirectMode();
             func(current_cmdbuf);
+            oversized_pending.clear();
+            oversized_group = false;
             return;
         }
         if (!CurrentChunk().Push(std::forward<Func>(func))) {
             RetireChunk();
             const bool pushed = CurrentChunk().Push(std::forward<Func>(func));
             ASSERT(pushed);
+        }
+        // DS3 port: oversized record data goes with the chunk that holds its command.
+        if (oversized_group || !oversized_pending.empty()) [[unlikely]] {
+            AdoptOversized(CurrentChunk());
         }
     }
 
@@ -864,11 +877,18 @@ public:
 
     /// Makes room for `bytes` of RecordData() plus the command that uses them in the current
     /// chunk: data and command must share a chunk, which is recycled once executed.
+    /// DS3 port: more than a chunk holds (it was an assertion: a level load's buffer upload of
+    /// thousands of regions) is not split across chunks: the RecordData() calls up to the next
+    /// Record() put their data on the heap, owned by the chunk that gets the command.
     void ReserveRecordData(size_t bytes) {
         if (!IsRecordingDeferred()) {
             return;
         }
-        ASSERT(bytes + 1024 <= RecordChunk::Capacity);
+        if (bytes + 1024 > RecordChunk::Capacity) [[unlikely]] {
+            NoteOversized(bytes, __builtin_return_address(0));
+            oversized_group = true;
+            return;
+        }
         if (RecordChunk::Capacity - CurrentChunk().Size() < bytes + 1024) {
             RetireChunk();
         }
@@ -884,6 +904,14 @@ public:
         }
         // Room for the data and the command that follows it, so both stay in one chunk.
         const size_t bytes = data.size_bytes();
+        if (oversized_group || bytes + alignof(T) + 1024 > RecordChunk::Capacity) [[unlikely]] {
+            if (!oversized_group) {
+                NoteOversized(bytes, __builtin_return_address(0));
+            }
+            auto* dst = static_cast<T*>(AllocateOversized(bytes));
+            std::memcpy(dst, data.data(), bytes);
+            return {dst, data.size()};
+        }
         ReserveRecordData(bytes + alignof(T));
         auto* dst = static_cast<T*>(CurrentChunk().Allocate(bytes, alignof(T)));
         std::memcpy(dst, data.data(), bytes);
@@ -959,6 +987,9 @@ public:
             const bool pushed = PrepassChunk().Push(std::forward<Func>(func));
             ASSERT(pushed);
         }
+        if (!oversized_pending.empty()) [[unlikely]] {
+            AdoptOversized(PrepassChunk()); // DS3 port: see RecordData
+        }
     }
 
     /// RecordData() for a hoisted command: the data lives in the prepass chunk the command uses.
@@ -969,7 +1000,13 @@ public:
             return data;
         }
         const size_t bytes = data.size_bytes() + alignof(T);
-        ASSERT(bytes + 1024 <= RecordChunk::Capacity);
+        if (bytes + 1024 > RecordChunk::Capacity) [[unlikely]] {
+            // DS3 port: as RecordData (it was an assertion).
+            NoteOversized(data.size_bytes(), __builtin_return_address(0));
+            auto* dst = static_cast<T*>(AllocateOversized(data.size_bytes()));
+            std::memcpy(dst, data.data(), data.size_bytes());
+            return {dst, data.size()};
+        }
         if (RecordChunk::Capacity - PrepassChunk().Size() < bytes + 1024) {
             RetirePrepassChunk();
         }
@@ -1166,6 +1203,12 @@ private:
     /// Splices the prepass in front of the pass's first chunk and ends the window. Called by
     /// EndRendering and at the start of HandOver.
     void CloseHoistWindow();
+    /// DS3 port: record data over a chunk (RecordData): a heap block, pending until the next
+    /// command's chunk adopts it; the size is noted (the largest so far is printed, with its caller
+    /// as an offset in this library).
+    [[gnu::noinline]] void* AllocateOversized(size_t bytes);
+    [[gnu::noinline]] void NoteOversized(size_t bytes, void* caller);
+    void AdoptOversized(RecordChunk& chunk);
     RecordChunk& PrepassChunk() {
         if (!prepass_chunk) [[unlikely]] {
             prepass_chunk = AcquireChunk();
@@ -1301,6 +1344,10 @@ private:
     size_t split_bytes = 0;            ///< segment length at which the stream is cut
     bool resume_rendering = false;     ///< a cut closed the render pass with render_state
     void* pass_end_caller = nullptr;   ///< BB_PASS_BREAK_TRACE: who ended the last render pass
+    /// DS3 port: record data over a chunk, waiting for its command (AllocateOversized), and
+    /// whether the RecordData() calls up to the next Record() all go there (ReserveRecordData).
+    std::vector<std::unique_ptr<std::byte[]>> oversized_pending;
+    bool oversized_group = false;
     std::unique_ptr<RecordChunk> record_chunk;
     std::vector<std::unique_ptr<RecordChunk>> full_chunks;
     std::unique_ptr<RecordChunk> ordered_chunk;

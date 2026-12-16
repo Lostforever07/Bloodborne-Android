@@ -17,6 +17,35 @@
 
 namespace Vulkan {
 
+namespace {
+// DS3 port: a copy with more regions than this is recorded as several copy commands of at most this many regions
+// (vkCmdCopy* of distinct regions in order: what one command with all of them does). Each command's regions travel
+// in its record chunk (Scheduler::RecordData): a level load's buffer upload of thousands of dirty ranges was more
+// than a chunk holds. The largest split so far is printed.
+template <typename T>
+constexpr size_t RegionsPerCommand = (RecordChunk::Capacity / 8) / sizeof(T);
+
+template <typename T, typename Func>
+void ForEachRegionBatch(const char* what, std::span<const T> regions, Func&& func) {
+    constexpr size_t batch = RegionsPerCommand<T>;
+    if (regions.size() > batch) [[unlikely]] {
+        static std::atomic<size_t> largest{0};
+        size_t seen = largest.load(std::memory_order_relaxed);
+        while (regions.size() > seen &&
+               !largest.compare_exchange_weak(seen, regions.size(), std::memory_order_relaxed)) {
+        }
+        if (regions.size() > seen) {
+            std::printf("Runtime: %s of %zu regions (%zu KiB) recorded as %zu commands (the largest so far)\n",
+                        what, regions.size(), regions.size_bytes() / 1024,
+                        (regions.size() + batch - 1) / batch);
+        }
+    }
+    for (size_t at = 0; at < regions.size(); at += batch) {
+        func(regions.subspan(at, std::min(batch, regions.size() - at)));
+    }
+}
+} // namespace
+
 static vk::ImageType ConvertImageType(AmdGpu::ImageType type) noexcept {
     switch (type) {
     case AmdGpu::ImageType::Color1D:
@@ -135,10 +164,12 @@ void Runtime::CopyBuffer(const VideoCore::Buffer* src, const VideoCore::Buffer* 
             }
         }
         if (scheduler.TryHoist(reads, writes)) {
-            scheduler.RecordHoisted([src_handle = src->Handle(), dst_handle = dst->Handle(),
-                                     regions = scheduler.RecordHoistedData(copies)](
-                                        vk::CommandBuffer cmdbuf) {
-                cmdbuf.copyBuffer(src_handle, dst_handle, regions.size(), regions.data());
+            ForEachRegionBatch("buffer copy", copies, [&](std::span<const vk::BufferCopy> batch) {
+                scheduler.RecordHoisted([src_handle = src->Handle(), dst_handle = dst->Handle(),
+                                         regions = scheduler.RecordHoistedData(batch)](
+                                            vk::CommandBuffer cmdbuf) {
+                    cmdbuf.copyBuffer(src_handle, dst_handle, regions.size(), regions.data());
+                });
             });
             return;
         }
@@ -172,9 +203,11 @@ void Runtime::CopyBuffer(const VideoCore::Buffer* src, const VideoCore::Buffer* 
         FlushBarriers();
     }
 
-    scheduler.Record([src_handle = src->Handle(), dst_handle = dst->Handle(),
-                      regions = scheduler.RecordData(copies)](vk::CommandBuffer cmdbuf) {
-        cmdbuf.copyBuffer(src_handle, dst_handle, regions.size(), regions.data());
+    ForEachRegionBatch("buffer copy", copies, [&](std::span<const vk::BufferCopy> batch) {
+        scheduler.Record([src_handle = src->Handle(), dst_handle = dst->Handle(),
+                          regions = scheduler.RecordData(batch)](vk::CommandBuffer cmdbuf) {
+            cmdbuf.copyBuffer(src_handle, dst_handle, regions.size(), regions.data());
+        });
     });
 
     if (bounded) {
@@ -220,9 +253,11 @@ void Runtime::CopyFromGuestChunk(vk::Buffer src, const VideoCore::Buffer* dst,
     if (needs_flush) {
         FlushBarriers();
     }
-    scheduler.Record([src, dst_handle = dst->Handle(),
-                      regions = scheduler.RecordData(copies)](vk::CommandBuffer cmdbuf) {
-        cmdbuf.copyBuffer(src, dst_handle, regions.size(), regions.data());
+    ForEachRegionBatch("guest chunk copy", copies, [&](std::span<const vk::BufferCopy> batch) {
+        scheduler.Record([src, dst_handle = dst->Handle(),
+                          regions = scheduler.RecordData(batch)](vk::CommandBuffer cmdbuf) {
+            cmdbuf.copyBuffer(src, dst_handle, regions.size(), regions.data());
+        });
     });
     for (const auto& copy : copies) {
         AccessBuffer(dst, copy.dstOffset, copy.size, vk::PipelineStageFlagBits2::eCopy,
@@ -316,10 +351,12 @@ void Runtime::UploadImage(VideoCore::Image* dst, const VideoCore::Buffer* src,
         FlushBarriers();
     }
 
-    scheduler.Record([src_handle = src->Handle(), image = dst->GetImage(),
-                      regions = scheduler.RecordData(upload_copies)](vk::CommandBuffer cmdbuf) {
-        cmdbuf.copyBufferToImage(src_handle, image, vk::ImageLayout::eTransferDstOptimal,
-                                 regions.size(), regions.data());
+    ForEachRegionBatch("image upload", upload_copies, [&](std::span<const vk::BufferImageCopy> batch) {
+        scheduler.Record([src_handle = src->Handle(), image = dst->GetImage(),
+                          regions = scheduler.RecordData(batch)](vk::CommandBuffer cmdbuf) {
+            cmdbuf.copyBufferToImage(src_handle, image, vk::ImageLayout::eTransferDstOptimal,
+                                     regions.size(), regions.data());
+        });
     });
 
     for (const auto& copy : upload_copies) {
@@ -348,10 +385,13 @@ void Runtime::DownloadImage(VideoCore::Image* src, const VideoCore::Buffer* dst,
         FlushBarriers();
     }
 
-    scheduler.Record([image = src->GetImage(), buffer = dst->Handle(),
-                      regions = scheduler.RecordData(download_copies)](vk::CommandBuffer cmdbuf) {
-        cmdbuf.copyImageToBuffer(image, vk::ImageLayout::eTransferSrcOptimal, buffer,
-                                 regions.size(), regions.data());
+    ForEachRegionBatch("image download", download_copies,
+                       [&](std::span<const vk::BufferImageCopy> batch) {
+        scheduler.Record([image = src->GetImage(), buffer = dst->Handle(),
+                          regions = scheduler.RecordData(batch)](vk::CommandBuffer cmdbuf) {
+            cmdbuf.copyImageToBuffer(image, vk::ImageLayout::eTransferSrcOptimal, buffer,
+                                     regions.size(), regions.data());
+        });
     });
 
     for (const auto& copy : download_copies) {

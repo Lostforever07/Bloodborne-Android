@@ -1413,6 +1413,19 @@ void TextureCache::GarbageCollectImages() {
             }
         }
     }
+    // DS3 port (S10 memory, docs/design/s10_memory.md step 4): BB_GC_IMAGE_BUDGET_MB=N compares the images
+    // alone with N MiB. Without sparse binding the device usage holds the arenas and staging, far over a
+    // phone's budget, so the collector stayed in emergency mode and evicted textures still in use.
+    static const u64 image_budget = [] {
+        const char* env = std::getenv("BB_GC_IMAGE_BUDGET_MB");
+        return env && *env ? std::strtoull(env, nullptr, 10) << 20 : u64{0};
+    }();
+    if (image_budget) {
+        total_used_memory = BbStats::vk_image_bytes.load(std::memory_order_relaxed);
+        trigger_gc_memory = image_budget / 10 * 7;
+        pressure_gc_memory = image_budget / 100 * 85;
+        critical_gc_memory = image_budget / 100 * 95;
+    }
     BbStats::gc_used_bytes.store(total_used_memory, std::memory_order_relaxed);
     BbStats::gc_trigger_bytes.store(trigger_gc_memory, std::memory_order_relaxed);
     BbStats::gc_critical_bytes.store(critical_gc_memory, std::memory_order_relaxed);

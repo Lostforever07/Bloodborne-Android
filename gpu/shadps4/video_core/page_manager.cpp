@@ -797,7 +797,15 @@ struct PageManager::Impl {
     u16* image_watchers = nullptr;
     std::once_flag image_watchers_once;
 
-    std::array<PageState, NUM_ADDRESS_PAGES> cached_pages{};
+    // DS3 port (S10 memory, step 5): one entry per 4 KiB page of the 40-bit address space, 256 MiB.
+    // A std::array member is zero-filled when the object is made, which commits all of it; an
+    // anonymous MAP_NORESERVE mapping reads as zero and commits only the pages written.
+    PageState* const cached_pages = [] {
+        void* mem = mmap(nullptr, NUM_ADDRESS_PAGES * sizeof(PageState), PROT_READ | PROT_WRITE,
+                         MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        ASSERT_MSG(mem != MAP_FAILED, "Cannot map the page state table");
+        return static_cast<PageState*>(mem);
+    }();
 #ifdef PTHREAD_ADAPTIVE_MUTEX_INITIALIZER_NP
     using LockType = Common::AdaptiveMutex;
 #else

@@ -778,6 +778,45 @@ void Scheduler::TraceDirectRecording(void* caller) {
     callers.clear();
 }
 
+void* Scheduler::AllocateOversized(size_t bytes) {
+    // operator new[] aligns to __STDCPP_DEFAULT_NEW_ALIGNMENT__ (16): enough for the Vulkan structures.
+    oversized_pending.push_back(std::make_unique<std::byte[]>(bytes));
+    return oversized_pending.back().get();
+}
+
+void Scheduler::NoteOversized(size_t bytes, void* caller) {
+    // The largest so far, and every size from 1.5 times the last printed: how big these get.
+    static std::atomic<u64> count{0};
+    static size_t printed = 0;
+    const u64 n = count.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (bytes < printed + printed / 2 && printed != 0) {
+        return;
+    }
+    printed = std::max(printed, bytes);
+    const auto where = [](void* address) {
+        Dl_info info{};
+        dladdr(address, &info);
+        return std::pair{info.dli_fname ? info.dli_fname : "?",
+                         static_cast<unsigned long>(reinterpret_cast<uintptr_t>(address) -
+                                                    reinterpret_cast<uintptr_t>(info.dli_fbase))};
+    };
+    const auto [file, offset] = where(__builtin_return_address(0));
+    const auto [caller_file, caller_offset] = where(caller);
+    std::printf("Scheduler: record data of %zu bytes is more than a %zu KiB chunk holds: kept on the heap "
+                "with its command's chunk (largest so far; %llu such; at %s+0x%lx, called from %s+0x%lx)\n",
+                bytes, RecordChunk::Capacity / 1024, static_cast<unsigned long long>(n), file, offset,
+                caller_file, caller_offset);
+    std::fflush(stdout);
+}
+
+void Scheduler::AdoptOversized(RecordChunk& chunk) {
+    for (auto& block : oversized_pending) {
+        chunk.oversized.push_back(std::move(block));
+    }
+    oversized_pending.clear();
+    oversized_group = false;
+}
+
 std::unique_ptr<RecordChunk> Scheduler::AcquireChunk() {
     std::scoped_lock lk{recorder_mutex};
     if (free_chunks.empty()) {
