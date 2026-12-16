@@ -43,6 +43,7 @@ struct Profile {
     std::uint64_t buffer_copy_shader = 0;
     std::span<const ShaderPair> shadow_shaders;
     std::span<const ShaderPair> ssao_shaders;
+    std::span<const ShaderPair> ssr_shaders;
     std::span<const std::uint64_t> volumetric_compute_shaders;
 };
 

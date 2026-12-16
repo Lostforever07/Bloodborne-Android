@@ -62,6 +62,16 @@ bool ShouldSkipGraphicsPass(std::uint64_t vs_hash, std::uint64_t ps_hash) {
         const char* e = std::getenv("BB_SEKIRO_SKIP_SSAO");
         return e && e[0] == '1';
     }();
+    static const bool skip_ssr = [] {
+        const char* e = std::getenv("BB_SEKIRO_SKIP_SSR");
+        return e && e[0] == '1';
+    }();
+    static const bool logged = [&] {
+        std::printf("Sekiro shader skips: shadows=%d ssao=%d ssr_post=%d\n",
+                    int(skip_shadows), int(skip_ssao), int(skip_ssr));
+        return true;
+    }();
+    (void)logged;
     if (skip_shadows && !profile->shadow_shaders.empty()) {
         for (const auto& s : profile->shadow_shaders) {
             if (s.vs == vs_hash && s.ps == ps_hash) {
@@ -71,6 +81,13 @@ bool ShouldSkipGraphicsPass(std::uint64_t vs_hash, std::uint64_t ps_hash) {
     }
     if (skip_ssao && !profile->ssao_shaders.empty()) {
         for (const auto& s : profile->ssao_shaders) {
+            if (s.vs == vs_hash && s.ps == ps_hash) {
+                return true;
+            }
+        }
+    }
+    if (skip_ssr && !profile->ssr_shaders.empty()) {
+        for (const auto& s : profile->ssr_shaders) {
             if (s.vs == vs_hash && s.ps == ps_hash) {
                 return true;
             }

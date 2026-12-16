@@ -23,6 +23,13 @@ constexpr ShaderPair SsaoShaders[] = {
     {0x000000008a597eb9ull, 0x00000000cd0c2bb6ull},
 };
 
+// Half-res 640x360 bloom/post-FX passes (~5.4 ms/frame).
+constexpr ShaderPair SsrShaders[] = {
+    {0x00000000c0ed29feull, 0x000000008b0f7009ull},
+    {0x00000000c958709dull, 0x0000000041164f0full},
+    {0x00000000568d637aull, 0x000000001c0b2a67ull},
+};
+
 // 16x8x63 volumetric fog/froxel lighting compute pass (~4.85 ms/frame).
 constexpr std::uint64_t VolumetricComputeShaders[] = {
     0x00000000224f5c85ull,
@@ -38,6 +45,7 @@ extern const Profile SekiroProfile = {
     .buffer_copy_shader = 0,
     .shadow_shaders = ShadowShaders,
     .ssao_shaders = SsaoShaders,
+    .ssr_shaders = SsrShaders,
     .volumetric_compute_shaders = VolumetricComputeShaders,
 };
 

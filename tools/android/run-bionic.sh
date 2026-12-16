@@ -302,6 +302,10 @@ export BB_SEKIRO_FPS_PATCH="${BB_SEKIRO_FPS_PATCH:-$(setting sekiro_fps_patch)}"
 [ "$(setting effect_dynamic_shadows)" = 0 ] && export BB_SEKIRO_SKIP_SHADOWS=1
 [ "$(setting effect_ssao)" = 0 ] && export BB_SEKIRO_SKIP_SSAO=1
 [ "$(setting effect_dof)" = 0 ] && export BB_SEKIRO_SKIP_VOLUMETRICS=1
+[ "$(setting effect_ssr)" = 0 ] && export BB_SEKIRO_SKIP_SSR=1
+export BB_TEX_HOME="${BB_TEX_HOME:-1}"
+export BB_TEX_HOME_FIRST="${BB_TEX_HOME_FIRST:-1}"
+export BB_TEX_HOME_IDLE_S="${BB_TEX_HOME_IDLE_S:-5}"
 [ -z "$BB_SEKIRO_FPS_PATCH" ] && export BB_SEKIRO_FPS_PATCH=60fps
 export BB_UBO="${BB_UBO:-1}"
 # The game's language (language: a PS4 system language id, 1 English US when missing or unknown; the game reads
