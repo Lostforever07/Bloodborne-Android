@@ -1116,6 +1116,11 @@ void VideoOutDriver::Flip(const Request& req) {
                         (unsigned long long)BbStats::eop_written.load(),
                         (long long)(BbStats::eop_decoded.load() - BbStats::eop_written.load()),
                         BbStats::gpu_labels.exchange(0) / double(frames));
+            if (const u64 early = BbStats::early_submits.exchange(0)) {
+                std::printf("Early submit (DS3_EARLY_SUBMIT): %.2f submissions/frame sent when the "
+                            "guest waited for the previous frame\n",
+                            early / double(frames));
+            }
             if (const u64 early = BbStats::idle_flushes.exchange(0)) {
                 std::printf("Honest labels: %.1f submissions/frame sent early (GPU idle)\n",
                             early / double(frames));

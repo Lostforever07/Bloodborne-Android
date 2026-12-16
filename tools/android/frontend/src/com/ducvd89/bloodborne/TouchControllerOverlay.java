@@ -65,12 +65,12 @@ final class TouchControllerOverlay extends View {
             if (mag>0.12f) {
                 float sens=getCameraSensitivity();
                 // GameHub-style trackpad: radial curve + Sekiro PS4 deadzone lift (0.24)
-                float norm=Math.min(1f, (mag*sens)/18.0f);
-                float lifted=0.24f + 0.76f*(float)Math.pow(norm, 0.80);
+                float norm=Math.min(1f, (mag*sens)/4.5f);
+                float lifted=0.30f + 0.70f*(float)Math.pow(norm, 0.80);
                 targetX=(dx/mag)*lifted;
                 targetY=(dy/mag)*lifted*0.78f;
-                camVx=camVx*0.38f + targetX*0.62f;
-                camVy=camVy*0.38f + targetY*0.62f;
+                camVx=camVx*0.25f + targetX*0.75f;
+                camVy=camVy*0.25f + targetY*0.75f;
             } else {
                 camVx*=0.50f; camVy*=0.50f;
                 if (Math.abs(camVx)<0.02f) camVx=0f;

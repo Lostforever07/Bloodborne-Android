@@ -268,6 +268,10 @@ void EmitEpilogue(EmitContext& ctx) {
 }
 
 void EmitDiscard(EmitContext& ctx) {
+    if (ctx.profile.discard_kill) {
+        EmitDiscardCond(ctx, ctx.true_value);
+        return;
+    }
     ctx.OpDemoteToHelperInvocationEXT();
 }
 
@@ -277,8 +281,12 @@ void EmitDiscardCond(EmitContext& ctx, Id condition) {
     ctx.OpSelectionMerge(merge_label, spv::SelectionControlMask::MaskNone);
     ctx.OpBranchConditional(condition, kill_label, merge_label);
     ctx.AddLabel(kill_label);
-    ctx.OpDemoteToHelperInvocationEXT();
-    ctx.OpBranch(merge_label);
+    if (ctx.profile.discard_kill) {
+        ctx.OpKill();
+    } else {
+        ctx.OpDemoteToHelperInvocationEXT();
+        ctx.OpBranch(merge_label);
+    }
     ctx.AddLabel(merge_label);
 }
 

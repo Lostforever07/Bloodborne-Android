@@ -135,6 +135,18 @@ public:
         submit_cv.notify_one();
     }
 
+    /// DS3 port (0320) DS3_EARLY_SUBMIT=1: the guest is about to wait for the previous frame
+    /// (gnmdriver WaitPreviousFrame). What it handed over before is submitted to the GPU as soon
+    /// as it is decoded, instead of at the next fence or the frame's end, so the GPU runs it
+    /// behind the previous frame rather than idling until the guest wakes. Queue order is kept:
+    /// the work only goes out earlier, in the same order (a PS4 runs it at once too).
+    static bool EarlySubmitEnabled();
+    void RequestEarlySubmit() noexcept {
+        std::scoped_lock lk{submit_mutex};
+        early_submit = true;
+        submit_cv.notify_one();
+    }
+
     void WaitGpuIdle() noexcept {
         std::unique_lock lk{submit_mutex};
         submit_cv.wait(lk, [this] { return num_submits == 0; });
@@ -357,6 +369,7 @@ private:
     u64 submissions_total = 0;
     std::atomic<u32> num_commands{};
     std::atomic<bool> submit_done{};
+    std::atomic<bool> early_submit{}; ///< DS3 port (0320): set and cleared under submit_mutex
     std::mutex submit_mutex;
     std::condition_variable_any submit_cv;
     std::queue<Common::UniqueFunction<void>> command_queue{};

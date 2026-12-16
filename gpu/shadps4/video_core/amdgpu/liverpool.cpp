@@ -92,6 +92,18 @@ static std::span<const u32> NextPacket(std::span<const u32> span, size_t offset)
     return span.subspan(offset);
 }
 
+bool Liverpool::EarlySubmitEnabled() {
+    static const bool on = [] {
+        const char* env = std::getenv("DS3_EARLY_SUBMIT");
+        const bool v = env && env[0] == '1';
+        std::printf("Gnm: DS3_EARLY_SUBMIT=%d (0320: what the guest handed over is submitted when "
+                    "it waits for the previous frame)\n",
+                    v ? 1 : 0);
+        return v;
+    }();
+    return on;
+}
+
 Liverpool::Liverpool() : guest_markers_enabled{EmulatorSettings.IsVkGuestMarkersEnabled()} {
     num_counter_pairs = Libraries::Kernel::sceKernelIsNeoMode() ? 16 : 8;
     process_thread = std::jthread{std::bind_front(&Liverpool::Process, this)};
@@ -139,6 +151,25 @@ void Liverpool::Process(std::stop_token stoken) {
 
     while (!stoken.stop_requested()) {
         BbThreads::KeepPinned(); // BB_GPUCOMM_CPUS after Android moved the app between cpusets
+        // DS3 port (0320) DS3_EARLY_SUBMIT: what was handed over is decoded here (the loop below
+        // ran dry): submit it now, while the guest waits for the previous frame.
+        if (early_submit.load(std::memory_order_acquire)) {
+            {
+                std::scoped_lock lk{submit_mutex};
+                early_submit = false;
+            }
+            if (rasterizer) {
+                BbStats::early_submits.fetch_add(1, std::memory_order_relaxed);
+                if (rasterizer->PipeSignals()) {
+                    // In order on the recording thread, after the draws decoded before it.
+                    static constexpr u8 none = 0;
+                    rasterizer->RunInOrder(
+                        [](Vulkan::Rasterizer& r, const u8*) { r.Flush(); }, &none, 0);
+                } else {
+                    rasterizer->Flush();
+                }
+            }
+        }
         // BB_HONEST_LABELS: fences (and GPU idle) wait for work not submitted yet. Submitted once
         // this thread has had nothing to do for 0.2 ms: the guest may be waiting for them.
         // BB_PIPE_SIGNALS: signals may still be on their way to the recording thread (tasks).
@@ -150,7 +181,7 @@ void Liverpool::Process(std::stop_token stoken) {
                 return env ? std::strtoll(env, nullptr, 10) : 200ll;
             }());
             const bool work = submit_cv.wait_for(lk, idle_wait, [this] {
-                return num_commands || num_submits || submit_done;
+                return num_commands || num_submits || submit_done || early_submit;
             });
             if (!work) {
                 lk.unlock();
@@ -184,7 +215,7 @@ void Liverpool::Process(std::stop_token stoken) {
                 static const u64 spin_cycles = BbCpu::MicrosToCycles(spin_time.count());
                 const auto spin_until = idle_start + spin_time;
                 const u64 spin_until_cycles = BbCpu::Cycles() + spin_cycles;
-                for (u32 spins = 1; !(num_commands || num_submits || submit_done) &&
+                for (u32 spins = 1; !(num_commands || num_submits || submit_done || early_submit) &&
                                     !stoken.stop_requested();
                      ++spins) {
                     BbCpu::Pause();
@@ -196,7 +227,7 @@ void Liverpool::Process(std::stop_token stoken) {
             }
             std::unique_lock lk{submit_mutex};
             Common::CondvarWait(submit_cv, lk, stoken,
-                                [this] { return num_commands || num_submits || submit_done; });
+                                [this] { return num_commands || num_submits || submit_done || early_submit; });
             BbStats::gpu_idle_ns.fetch_add(
                 std::chrono::duration_cast<std::chrono::nanoseconds>(
                     std::chrono::steady_clock::now() - idle_start).count(),

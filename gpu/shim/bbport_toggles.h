@@ -120,6 +120,8 @@ inline std::atomic<std::uint64_t> late_vram_writes{0}; ///< labels and the like 
 inline std::atomic<std::uint64_t> shadow_copies{0}, shadow_bytes{0};
 /// BB_HONEST_LABELS: submissions sent early because the GPU had finished everything before them.
 inline std::atomic<std::uint64_t> idle_flushes{0};
+/// DS3 port (0320) DS3_EARLY_SUBMIT: submissions sent when the guest began waiting for a frame.
+inline std::atomic<std::uint64_t> early_submits{0};
 /// EOP fences with data: decoded, and their labels written (a growing gap: lost fences, guest leaks).
 inline std::atomic<std::uint64_t> eop_decoded{0}, eop_written{0}, gpu_labels{0};
 /// sceGnmAreSubmitsAllowed calls, and those that answered no (submission lock held).

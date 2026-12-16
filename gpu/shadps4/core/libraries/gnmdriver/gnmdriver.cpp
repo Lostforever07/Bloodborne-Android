@@ -184,6 +184,18 @@ static void WaitPreviousFrameAtSubmit() {
 }
 
 static void WaitPreviousFrame() {
+    // DS3 port (0320) DS3_EARLY_SUBMIT: about to block, so what was handed over before goes to the
+    // GPU now (it queues behind the previous frame). Asked outside m_wait_idle (lock order).
+    if (AmdGpu::Liverpool::EarlySubmitEnabled()) {
+        bool behind;
+        {
+            std::unique_lock lock{m_wait_idle};
+            behind = frames_retired < u64(frames_submitted);
+        }
+        if (behind) {
+            liverpool->RequestEarlySubmit();
+        }
+    }
     std::unique_lock lock{m_wait_idle};
     if (frames_retired >= u64(frames_submitted)) {
         return;

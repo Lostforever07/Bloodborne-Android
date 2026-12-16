@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -182,7 +183,7 @@ inline void ApplySekiroEngineOptions() {
             const auto* b = reinterpret_cast<const uint8_t*>(cand);
             float scale = 0.0f;
             std::memcpy(&scale, b + 0x4d4, sizeof(scale));
-            return (b[0x4c0] <= 1 && b[0x4c7] <= 1 && scale >= 0.01f && scale <= 10.0f);
+            return (b[0x4c0] <= 1 && b[0x4c7] <= 1 && std::isfinite(scale) && scale >= 0.0f && scale <= 10.0f);
         };
         const std::uintptr_t p1 = *reinterpret_cast<const std::uintptr_t*>(kImageBase + 0x40f1f50ull);
         if (check_sfx(p1)) {
@@ -196,6 +197,15 @@ inline void ApplySekiroEngineOptions() {
                     sfx_ptr = p2;
                     sfx_done = true;
                 }
+            }
+        }
+        if (!sfx_done) {
+            static int sfx_miss = 0;
+            if (++sfx_miss == 40) {
+                std::printf("Sekiro EngineOptions: sfx probe p1=0x%llx p2a=0x%llx\n",
+                            (unsigned long long)p1,
+                            (unsigned long long)*reinterpret_cast<const std::uintptr_t*>(kImageBase + 0x40f1de0ull));
+                std::fflush(stdout);
             }
         }
         if (sfx_done) {
