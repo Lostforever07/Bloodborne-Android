@@ -69,6 +69,7 @@ public final class MainActivity extends Activity {
     private final Object pauseLock=new Object();
     private int gamePid;
     private RumbleBridge rumble;
+    private PerformanceHud perfHud;
     private boolean userPaused, backgrounded, notTop, stopped;
     /** The running game started online (OnlineSettings.launchedOnline() when it started; it stays so until the game
      *  ends, whatever the Online switch says later). It is never stopped: a stopped process drops the online session
@@ -238,6 +239,8 @@ public final class MainActivity extends Activity {
         atlasMini=atlas.createMini(this);
         screen.addView(atlasMini,frame(dp(120),dp(120),Gravity.TOP|Gravity.LEFT));
         screen.addView(controllerOverlay,frame(-1,-1,Gravity.CENTER));
+        perfHud=new PerformanceHud(this,() -> gamePid,controllerOverlay);
+        screen.addView(perfHud.view(),perfHud.layoutParams());
         // The full-screen map: above the controller and the mini map, below the notices, the scrim and the drawer.
         atlasFull=atlas.createFull(this);
         atlasFull.setCloseHandler(this::closeFullMap);
@@ -345,6 +348,10 @@ public final class MainActivity extends Activity {
             new SettingsDialog(this,new File(BASE,"bbport.ini"),this::restartGame).showCheats(online.playingOnline());
         });
         modsItem=menuItem("ic_extension","Mods","",() -> { closeDrawer(); mods.show(); });
+        menuItem("ic_tune","Performance HUD & Camera","Live metrics & swipe sensitivity",() -> {
+            closeDrawer();
+            perfHud.showDialog();
+        });
         menuItem("ic_tune","Patches","Resolution & FPS patches",() -> {
             closeDrawer();
             new SettingsDialog(this,new File(BASE,"bbport.ini"),this::restartGame).showPatches();

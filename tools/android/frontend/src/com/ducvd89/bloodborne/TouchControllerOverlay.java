@@ -8,6 +8,7 @@ import android.graphics.PointF;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.util.SparseArray;
+import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
@@ -51,6 +52,22 @@ final class TouchControllerOverlay extends View {
     private final SparseArray<PointF> positions=new SparseArray<>();
     private int cameraPointer=-1;
     private final PointF cameraAnchor=new PointF();
+    private float camVx=0f, camVy=0f;
+    private long cameraLastMs=0L;
+    private final Runnable cameraDecay=new Runnable() {
+        @Override public void run() {
+            if (cameraPointer<0) { camVx=0f; camVy=0f; return; }
+            camVx*=0.35f; camVy*=0.35f;
+            if (Math.abs(camVx)<0.02f) camVx=0f;
+            if (Math.abs(camVy)<0.02f) camVy=0f;
+            publish();
+            if (camVx!=0f || camVy!=0f) postDelayed(this,16);
+        }
+    };
+    float getCameraSensitivity() { return preferences.getFloat("cam_sens", 1.4f); }
+    void setCameraSensitivity(float v) {
+        preferences.edit().putFloat("cam_sens", Math.max(0.5f, Math.min(3.0f, v))).apply();
+    }
     private final Set<String> pressed=new LinkedHashSet<>();
     private boolean editing;
     // Editor: the finger dragging `dragged`, a second finger pinching it, and the control −/+ resize.
@@ -253,8 +270,8 @@ final class TouchControllerOverlay extends View {
                 ly=axis(Math.max(-1f,Math.min(1f,(p.y-c.y)/range)));
             } else if (control.equals("camera")) {
                 right=true;
-                rx=axis(Math.max(-1f,Math.min(1f,(p.x-cameraAnchor.x)/CAMERA_RANGE)));
-                ry=axis(Math.max(-1f,Math.min(1f,(p.y-cameraAnchor.y)/CAMERA_RANGE)));
+                rx=axis(Math.max(-1f,Math.min(1f,camVx)));
+                ry=axis(Math.max(-1f,Math.min(1f,camVy)));
             } else if (control.equals("l2")) l2=255;
             else if (control.equals("r2")) r2=255;
             else if (!control.equals("none")) pressed.add(control);
@@ -262,7 +279,7 @@ final class TouchControllerOverlay extends View {
         pad.virtual(pressed,lx,ly,rx,ry,left,right,l2,r2);
         invalidate();
     }
-    void release() { controls.clear(); positions.clear(); cameraPointer=-1; publish(); }
+    void release() { removeCallbacks(cameraDecay); controls.clear(); positions.clear(); cameraPointer=-1; camVx=0f; camVy=0f; publish(); }
     void edit(Runnable done) {
         release(); editing=true; selected=null; onEditDone=done; invalidate();
         if (miniListener!=null) miniListener.editing(true);
@@ -369,19 +386,39 @@ final class TouchControllerOverlay extends View {
             String name=hit(x,y);
             // Outside every control: the camera, for one finger at a time (more fingers there do nothing).
             if (name==null) {
-                if (cameraPointer<0) { name="camera"; cameraPointer=id; cameraAnchor.set(x,y); }
+                if (cameraPointer<0) { name="camera"; cameraPointer=id; cameraAnchor.set(x,y); camVx=0f; camVy=0f; cameraLastMs=SystemClock.uptimeMillis(); }
                 else name="none";
             }
             controls.put(id,name);
             positions.put(id,new PointF(x,y));
         } else if (action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_POINTER_UP) {
             controls.remove(id); positions.remove(id);
-            if (id==cameraPointer) cameraPointer=-1;
+            if (id==cameraPointer) { removeCallbacks(cameraDecay); cameraPointer=-1; camVx=0f; camVy=0f; }
         }
         if (action==MotionEvent.ACTION_MOVE) {
+            long nowMs=SystemClock.uptimeMillis();
             for (int i=0;i<e.getPointerCount();i++) {
-                PointF p=positions.get(e.getPointerId(i));
-                if (p!=null) p.set(layoutX(e,i),layoutY(e,i));
+                int pid=e.getPointerId(i);
+                PointF p=positions.get(pid);
+                if (p!=null) {
+                    float nx=layoutX(e,i), ny=layoutY(e,i);
+                    p.set(nx,ny);
+                    if (pid==cameraPointer) {
+                        float dx=nx-cameraAnchor.x, dy=ny-cameraAnchor.y;
+                        cameraAnchor.set(nx,ny);
+                        float dt=Math.max(8f,Math.min(50f,(float)(nowMs-cameraLastMs)));
+                        cameraLastMs=nowMs;
+                        float sens=getCameraSensitivity();
+                        float rawX=(dx/dt)*0.95f*sens;
+                        float rawY=(dy/dt)*0.72f*sens;
+                        float sx=(float)(Math.signum(rawX)*Math.pow(Math.min(1f,Math.abs(rawX)),0.85));
+                        float sy=(float)(Math.signum(rawY)*Math.pow(Math.min(1f,Math.abs(rawY)),0.85));
+                        camVx=camVx*0.30f+sx*0.70f;
+                        camVy=camVy*0.30f+sy*0.70f;
+                        removeCallbacks(cameraDecay);
+                        postDelayed(cameraDecay,24);
+                    }
+                }
             }
         }
         publish(); return true;
