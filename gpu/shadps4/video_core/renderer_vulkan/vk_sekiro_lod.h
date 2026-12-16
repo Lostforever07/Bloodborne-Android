@@ -31,7 +31,7 @@ public:
             const char* e = std::getenv("BB_SEKIRO_LOD");
             const bool v = e && e[0] == '1';
             if (v) {
-                std::printf("Sekiro LOD: on (BB_SEKIRO_LOD=1, ratio=%u%%, all=%d)\n",
+                std::fprintf(stderr, "Sekiro LOD: on (BB_SEKIRO_LOD=1, ratio=%u%%, all=%d)\n",
                             RatioPct(), AllShaders() ? 1 : 0);
                 std::fflush(stdout);
             }
@@ -77,7 +77,7 @@ public:
                 lod_tris += it->second.index_count / 3;
                 if ((hits % 5000) == 0) {
                     const double saved = orig_tris ? 100.0 * (1.0 - double(lod_tris) / double(orig_tris)) : 0.0;
-                    std::printf("Sekiro LOD: %zu meshes cached (%.1f MiB), %llu draws simplified (saved %.1f%% tris)\n",
+                    std::fprintf(stderr, "Sekiro LOD: %zu meshes cached (%.1f MiB), %llu draws simplified (saved %.1f%% tris)\n",
                                 good_meshes, double(used_bytes) / (1024.0 * 1024.0),
                                 (unsigned long long)hits, saved);
                     std::fflush(stdout);

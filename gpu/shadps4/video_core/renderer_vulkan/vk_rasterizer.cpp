@@ -35,6 +35,7 @@
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
+#include "video_core/renderer_vulkan/vk_sekiro_engine_opts.h"
 #include "video_core/renderer_vulkan/vk_gpu_profiler.h"
 #include "bbport_threads.h"
 #include "video_core/renderer_vulkan/vk_runtime.h"
@@ -1964,7 +1965,7 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
             }
             if (!found) {
                 diag_seen[diag_n++] = vs_info.pgm_hash;
-                std::printf("Sekiro LOD diag: vs=%016llx prim=%d restart=%u fmt=%d stride=%u size=%u idx=%u is16=%d\n",
+                std::fprintf(stderr, "Sekiro LOD diag: vs=%016llx prim=%d restart=%u fmt=%d stride=%u size=%u idx=%u is16=%d\n",
                             (unsigned long long)vs_info.pgm_hash, (int)regs.primitive_type,
                             (unsigned)regs.enable_primitive_restart, (int)sekiro_vb0_fmt,
                             (unsigned)sekiro_vb0_stride, (unsigned)sekiro_vb0_size,
@@ -1972,6 +1973,7 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
             }
         }
     }
+    { static u32 opt_tick = 0; if ((++opt_tick & 0xFF) == 0) { ApplySekiroEngineOptions(); } }
     vk::Buffer sekiro_lod_ib{};
     u32 sekiro_lod_count = num_indices;
     if (!sekiro_skip_draw && is_indexed && SekiroLod::Enabled() &&
