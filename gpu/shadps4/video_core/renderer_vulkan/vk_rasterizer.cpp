@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <dlfcn.h>
+#include <tuple>
+#include <atomic>
+#include <array>
 #include <map>
 #include <unordered_set>
 #include <xxhash.h>
@@ -1948,11 +1951,31 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
         .program = {vs_info.ProgramBase(), ps_info ? ps_info->ProgramBase() : 0},
         .count = {num_indices, num_instances, 0},
     };
+    vk::Buffer sekiro_lod_ib{};
+    u32 sekiro_lod_count = num_indices;
+    if (!sekiro_skip_draw && is_indexed && SekiroLod::Enabled() &&
+        regs.primitive_type == AmdGpu::PrimitiveType::TriangleList &&
+        regs.enable_primitive_restart == 0 && SekiroLod::MatchVs(vs_info.pgm_hash) &&
+        (sekiro_vb0_fmt == vk::Format::eR32G32B32Sfloat ||
+         sekiro_vb0_fmt == vk::Format::eR32G32B32A32Sfloat)) {
+        const auto lod = sekiro_lod.LookupOrBuild(instance, sekiro_ib_addr, sekiro_vb0_addr,
+                                                  sekiro_vb0_stride, sekiro_vb0_size, first_vertex,
+                                                  num_indices, sekiro_ib_is16);
+        if (lod.buffer) {
+            sekiro_lod_ib = lod.buffer;
+            sekiro_lod_count = lod.index_count;
+        }
+    }
+    const vk::IndexType sekiro_lod_type =
+        sekiro_ib_is16 ? vk::IndexType::eUint16 : vk::IndexType::eUint32;
     if (!sekiro_skip_draw && !DrawHasNoEffect(pipeline, state)) {
         scheduler.RecordCrumb(crumb, [=](vk::CommandBuffer cmdbuf) {
             cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, handle);
             if (is_indexed) {
-                cmdbuf.drawIndexed(num_indices, num_instances, 0, s32(first_vertex),
+                if (sekiro_lod_ib) {
+                    cmdbuf.bindIndexBuffer(sekiro_lod_ib, 0, sekiro_lod_type);
+                }
+                cmdbuf.drawIndexed(sekiro_lod_count, num_instances, 0, s32(first_vertex),
                                    first_instance);
             } else {
                 cmdbuf.draw(num_indices, num_instances, first_vertex, first_instance);
@@ -2746,6 +2769,95 @@ bool Rasterizer::BindResources(const Pipeline* pipeline) {
     return true;
 }
 
+namespace {
+// DS3 port (0295, DS3_VI_MERGE=1; shader review 2026-11-29): the translator gives every fetch-shader attribute its
+// own Vulkan binding (one per GCN V#), so an interleaved vertex of five attributes is fetched as five streams of
+// the same memory. With the switch, the attributes whose V#s lie in one interleaved record (same host buffer,
+// stride, input rate and divisor, the record's start within one stride) share the binding of the lowest one, with
+// their byte distance from it as the attribute offset. Every attribute then reads the same address as before
+// (binding offset + index x stride + attribute offset), so the vertex data are unchanged; only the number of
+// fetch streams the driver programs (Turnip: VFD_FETCH entries) changes. The dynamic vertex input path only
+// (VK_EXT_vertex_input_dynamic_state). Default off until measured.
+bool Ds3ViMerge() {
+    static const bool on = [] {
+        const char* env = std::getenv("DS3_VI_MERGE");
+        const bool enabled = env && env[0] == '1';
+        std::printf("Vertex input: DS3_VI_MERGE=%s: %s\n", env && env[0] ? env : "unset",
+                    enabled ? "the attributes of one interleaved vertex share one binding"
+                            : "off (one binding per attribute)");
+        return enabled;
+    }();
+    return on;
+}
+} // namespace
+
+void Rasterizer::Ds3MergeVertexBindings() {
+    auto& v = vertex_binds;
+    const u32 n = static_cast<u32>(v.bindings.size());
+    if (n < 2 || n > 32 || v.attributes.size() != n || v.host_buffers.size() != n) {
+        return;
+    }
+    for (u32 i = 0; i < n; ++i) {
+        if (v.bindings[i].binding != i || v.attributes[i].binding != i || v.attributes[i].offset != 0) {
+            return; // not the one-binding-per-attribute layout this expects
+        }
+    }
+    std::array<u32, 32> order{};
+    for (u32 i = 0; i < n; ++i) {
+        order[i] = i;
+    }
+    const auto key_less = [&](u32 a, u32 b) {
+        const auto& ba = v.bindings[a];
+        const auto& bb = v.bindings[b];
+        const auto ka = std::make_tuple(reinterpret_cast<std::uintptr_t>(static_cast<VkBuffer>(v.host_buffers[a])),
+                                        ba.stride, u32(ba.inputRate), ba.divisor, v.host_offsets[a], a);
+        const auto kb = std::make_tuple(reinterpret_cast<std::uintptr_t>(static_cast<VkBuffer>(v.host_buffers[b])),
+                                        bb.stride, u32(bb.inputRate), bb.divisor, v.host_offsets[b], b);
+        return ka < kb;
+    };
+    std::sort(order.begin(), order.begin() + n, key_less);
+    std::array<bool, 32> dropped{};
+    u32 merged = 0;
+    for (u32 k = 0; k < n;) {
+        const u32 lead = order[k];
+        const auto& lb = v.bindings[lead];
+        u32 m = k + 1;
+        if (v.host_buffers[lead] && lb.stride > 0) {
+            while (m < n) {
+                const u32 i = order[m];
+                const auto& bi = v.bindings[i];
+                const u64 delta = v.host_offsets[i] - v.host_offsets[lead];
+                if (v.host_buffers[i] != v.host_buffers[lead] || bi.stride != lb.stride ||
+                    bi.inputRate != lb.inputRate || bi.divisor != lb.divisor || delta >= lb.stride ||
+                    delta > 2047) {
+                    break;
+                }
+                v.attributes[i].binding = lead;
+                v.attributes[i].offset = static_cast<u32>(delta);
+                dropped[i] = true;
+                ++merged;
+                ++m;
+            }
+        }
+        k = m;
+    }
+    if (!merged) {
+        return;
+    }
+    // The dropped bindings' buffers stay bound (bindVertexBuffers covers 0..n-1); no attribute reads them.
+    decltype(v.bindings) kept;
+    for (u32 i = 0; i < n; ++i) {
+        if (!dropped[i]) {
+            kept.push_back(v.bindings[i]);
+        }
+    }
+    v.bindings = kept;
+    static std::atomic<u32> logged{0};
+    if (logged.fetch_add(1, std::memory_order_relaxed) < 4) {
+        std::printf("Vertex input: %u attributes in %u bindings (DS3_VI_MERGE)\n", n, n - merged);
+    }
+}
+
 void Rasterizer::BindVertexBuffers(const GraphicsPipeline* pipeline, const PreparedDraw* prepared) {
     ResolveVertexBuffers(pipeline, prepared);
     EmitVertexBuffers();
@@ -2794,6 +2906,10 @@ void Rasterizer::ResolveVertexBuffers(const GraphicsPipeline* pipeline,
     const auto& regs = Regs();
     auto& v = vertex_binds;
     v.num_buffers = 0;
+    sekiro_vb0_addr = 0;
+    sekiro_vb0_stride = 0;
+    sekiro_vb0_size = 0;
+    sekiro_vb0_fmt = vk::Format::eUndefined;
     v.host_buffers.clear();
     v.host_offsets.clear();
     v.host_sizes.clear();
@@ -2862,6 +2978,12 @@ void Rasterizer::ResolveVertexBuffers(const GraphicsPipeline* pipeline,
     }
     // Object motion research: vertex streams of G-buffer draws.
     if (FrameCapture::Active() && gbuffer_draw) {
+    if (!guest_buffers.empty() && !attributes.empty()) {
+        sekiro_vb0_addr = guest_buffers[0].base_address;
+        sekiro_vb0_stride = guest_buffers[0].GetStride();
+        sekiro_vb0_size = guest_buffers[0].GetSize();
+        sekiro_vb0_fmt = attributes[0].format;
+    }
         for (const auto& vb : guest_buffers) {
             char note[128];
             std::snprintf(note, sizeof(note), "\n  gb vb at %#llx size %u stride %u",
@@ -2950,6 +3072,9 @@ void Rasterizer::ResolveVertexBuffers(const GraphicsPipeline* pipeline,
     }
 
     v.num_buffers = static_cast<u32>(guest_buffers.size());
+    if (instance.IsVertexInputDynamicState() && Ds3ViMerge()) {
+        Ds3MergeVertexBindings(); // DS3 port (0295)
+    }
 }
 
 void Rasterizer::BindIndexBuffer(u32 index_offset) {
@@ -2986,6 +3111,8 @@ void Rasterizer::ResolveIndexBuffer(u32 index_offset) {
     // mirrored index range could overtake the previous draw's fixed-function index fetches.
     bound_buffers.emplace_back(buffer, offset, index_buffer_size, false);
     index_bind = {buffer->Handle(), offset, index_type};
+    sekiro_ib_addr = index_address;
+    sekiro_ib_is16 = is_index16;
 }
 
 void Rasterizer::ResetBindings(bool is_compute) {

@@ -24,6 +24,7 @@
 #include "video_core/renderer_vulkan/vk_temporal_upscaler.h"
 #include "video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
+#include "video_core/renderer_vulkan/vk_sekiro_lod.h"
 #include "video_core/texture_cache/texture_cache.h"
 
 namespace AmdGpu {
@@ -439,6 +440,8 @@ private:
     /// (vertex_binds, index_bind) and recording the binds.
     void ResolveVertexBuffers(const GraphicsPipeline* pipeline, const PreparedDraw* prepared);
     void EmitVertexBuffers();
+    /// DS3 port (0295, DS3_VI_MERGE): attributes of one interleaved vertex share one binding.
+    void Ds3MergeVertexBindings();
     void ResolveIndexBuffer(u32 index_offset);
     void EmitIndexBuffer();
 
@@ -587,6 +590,13 @@ private:
         u64 offset;
         vk::IndexType type;
     } index_bind{};
+    SekiroLod sekiro_lod{};
+    VAddr sekiro_vb0_addr = 0;
+    u32 sekiro_vb0_stride = 0;
+    u32 sekiro_vb0_size = 0;
+    vk::Format sekiro_vb0_fmt = vk::Format::eUndefined;
+    VAddr sekiro_ib_addr = 0;
+    bool sekiro_ib_is16 = true;
     /// The direct draw whose vertex/index buffers BindResources may resolve early.
     struct DrawInputs {
         const GraphicsPipeline* pipeline;

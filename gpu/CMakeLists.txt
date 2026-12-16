@@ -191,6 +191,14 @@ set_source_files_properties(third_party/imgui/imgui.cpp third_party/imgui/imgui_
     third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp
     third_party/imgui/backends/imgui_impl_vulkan.cpp PROPERTIES
     COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden")
+# DS3 port (0220a): meshoptimizer v1.3 (MIT; third_party/meshoptimizer/LICENSE.md and VENDOR.txt), its simplifier
+# only, for DS3_LOD_GEN (vk_ds3_lod_gen.cpp); private to libbbgpu.so, as Dear ImGui.
+target_sources(bbgpu PRIVATE third_party/meshoptimizer/src/allocator.cpp
+    third_party/meshoptimizer/src/simplifier.cpp)
+target_include_directories(bbgpu PRIVATE third_party/meshoptimizer/src)
+set_source_files_properties(third_party/meshoptimizer/src/allocator.cpp
+    third_party/meshoptimizer/src/simplifier.cpp PROPERTIES
+    COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden")
 target_compile_definitions(bbgpu PRIVATE IMGUI_IMPL_VULKAN_NO_PROTOTYPES
     BB_FONT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/DejaVuSans.ttf")
 set_source_files_properties(shim/bbport_overlay.cpp PROPERTIES

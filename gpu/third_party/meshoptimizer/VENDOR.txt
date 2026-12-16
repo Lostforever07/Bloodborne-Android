@@ -1,0 +1,4 @@
+meshoptimizer v1.3 (MIT, LICENSE.md here), https://github.com/zeux/meshoptimizer tag v1.3
+(commit 9e1f07b159d3cb777f1c67ed31fc11fd117986f4): its src/ directory, unchanged.
+DS3 port (0220a): libbbgpu.so compiles only src/allocator.cpp and src/simplifier.cpp (gpu/CMakeLists.txt),
+for DS3_LOD_GEN's generated levels of detail (shadps4/video_core/renderer_vulkan/vk_ds3_lod_gen.cpp).

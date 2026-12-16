@@ -307,7 +307,7 @@ export BB_TEX_HOME="${BB_TEX_HOME:-0}"
 export BB_TEX_HOME_FIRST="${BB_TEX_HOME_FIRST:-1}"
 export BB_TEX_HOME_IDLE_S="${BB_TEX_HOME_IDLE_S:-5}"
 [ -z "$BB_SEKIRO_FPS_PATCH" ] && export BB_SEKIRO_FPS_PATCH=60fps
-export BB_UBO="${BB_UBO:-1}"
+export BB_UBO="${BB_UBO:-0}"
 export BB_PRESENT_UBWC="${BB_PRESENT_UBWC:-1}"
 export DS3_BIND_ELIDE="${DS3_BIND_ELIDE:-1}"
 export BB_COPYFILTER_BATCH="${BB_COPYFILTER_BATCH:-1}"
@@ -320,6 +320,9 @@ export BB_WAKE_ONE="${BB_WAKE_ONE:-1}"
 export BB_DISPATCH_CACHE="${BB_DISPATCH_CACHE:-1}"
 export BB_HLE_FAST="${BB_HLE_FAST:-1}"
 export BB_SEKIRO_GRASS_DENSITY="${BB_SEKIRO_GRASS_DENSITY:-50}"
+export DS3_VI_MERGE="${DS3_VI_MERGE:-1}"
+export BB_SEKIRO_LOD="${BB_SEKIRO_LOD:-1}"
+export BB_SEKIRO_LOD_RATIO="${BB_SEKIRO_LOD_RATIO:-55}"
 [ "$(setting effect_motion_blur)" = 0 ] && export BB_SEKIRO_SKIP_MOTION_BLUR="${BB_SEKIRO_SKIP_MOTION_BLUR:-1}"
 # The game's language (language: a PS4 system language id, 1 English US when missing or unknown; the game reads
 # it at start). BB_LANGUAGE in bionic-local.sh overrides.
