@@ -30,7 +30,7 @@ final class ModLoader {
     /** The retail releases' folder names (GameCheck.SUPPORTED_TITLES), as a mod's wrapper folder. */
     static final List<String> SERIALS = Collections.unmodifiableList(Arrays.asList("CUSA03173", "CUSA00900", "CUSA00207",
         "CUSA00208", "CUSA00299", "CUSA01363", "CUSA03179", "CUSA03014", "CUSA03023", "CUSA13801", "CUSA13801", "CUSA13909", "CUSA13910"));
-    private static final List<String> DOC_SUFFIXES = Arrays.asList(".txt", ".md", ".jpg", ".png", ".ini");
+    private static final List<String> DOC_SUFFIXES = Arrays.asList(".txt", ".md", ".jpg", ".png", ".ini", ".xml");
     private static final int MAX_DEPTH = 64;
 
     private ModLoader() {}

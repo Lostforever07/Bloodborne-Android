@@ -262,8 +262,14 @@ if [ -z "${BB_GC_BUDGET_MB:-}" ]; then
     export BB_GC_BUDGET_MB=$gc_budget_mb
     echo "Texture budget: $gc_budget_mb MB (MemAvailable $mem_avail_mb MB of $mem_total_mb MB, direct memory $dmem_mb MB, reserve 1536 MB; live, BB_GC_ADAPT=0 keeps it)"
 else
+    mem_total_mb=$(meminfo_mb MemTotal)
+    if [ "$mem_total_mb" -ge 8192 ] && [ "$BB_GC_BUDGET_MB" -lt 2560 ]; then
+        BB_GC_BUDGET_MB=2560
+        echo "Texture budget: $BB_GC_BUDGET_MB MB (raised from low env cap for ${mem_total_mb} MB RAM)"
+    else
+        echo "Texture budget: $BB_GC_BUDGET_MB MB (set by the environment)"
+    fi
     export BB_GC_BUDGET_MB
-    echo "Texture budget: $BB_GC_BUDGET_MB MB (set by the environment)"
 fi
 export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-20}
 # GPU clock floor (gpu/shim/bbport_gpu_floor.h): on Qualcomm's driver libbbgpu sets it itself, follows

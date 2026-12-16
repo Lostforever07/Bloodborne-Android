@@ -714,7 +714,9 @@ void TextureCache::AdjustView(const Image& image, ImageViewInfo& view) {
 
 ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
     const auto& info = desc.info;
-    ASSERT(info.guest_address != 0);
+    if (info.guest_address == 0) {
+        return ImageId{};
+    }
 
     std::scoped_lock lock{mutex};
 
