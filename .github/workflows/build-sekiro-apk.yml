@@ -253,21 +253,10 @@ jobs:
           assert t2 != t, "vk_rasterizer.cpp SceneTargets patch did not match"
           p.write_text(t2)
 
-          # 13. PUBG-style relative swipe camera in TouchControllerOverlay.java
+          # 13. Verify v10 time-normalized swipe camera in TouchControllerOverlay.java
           p = jdir / "TouchControllerOverlay.java"
           t = p.read_text()
-          t2 = t.replace(
-              "private final PointF cameraAnchor=new PointF();",
-              "private final PointF cameraAnchor=new PointF();\n    private final Runnable cameraStop = this::publish;",
-              1,
-          )
-          t2 = re.sub(
-              r"rx=axis\(Math\.max\(-1f,Math\.min\(1f,\(p\.x-cameraAnchor\.x\)/CAMERA_RANGE\)\)\);\s+ry=axis\(Math\.max\(-1f,Math\.min\(1f,\(p\.y-cameraAnchor\.y\)/CAMERA_RANGE\)\)\);",
-              "float dx=p.x-cameraAnchor.x, dy=p.y-cameraAnchor.y;\n                rx=axis(Math.max(-1f,Math.min(1f,dx/22f)));\n                ry=axis(Math.max(-1f,Math.min(1f,dy/22f)));\n                cameraAnchor.set(p.x,p.y);\n                removeCallbacks(cameraStop);\n                if (dx!=0f || dy!=0f) postDelayed(cameraStop,45);",
-              t2,
-          )
-          assert "cameraStop" in t2 and "dx/22f" in t2, "TouchControllerOverlay.java PUBG swipe patch did not match"
-          p.write_text(t2)
+          assert "cameraDecay" in t and "getCameraSensitivity" in t, "TouchControllerOverlay.java v10 swipe camera missing"
 
           # 17. Verify tightened staging pool trim values in repo (120 / 30 / 2 prewarm blocks)
           p = Path("gpu/shadps4/video_core/renderer_vulkan/vk_staging_buffer_pool.cpp")
