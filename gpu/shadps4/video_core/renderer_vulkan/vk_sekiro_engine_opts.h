@@ -45,7 +45,7 @@ inline void ApplySekiroEngineOptions() {
         const char* e = std::getenv("BB_SEKIRO_IMAGE_BASE");
         return (e && *e) ? (std::uintptr_t)std::strtoull(e, nullptr, 0) : (std::uintptr_t)0x800000000ull;
     }();
-    const std::uintptr_t kRendererPtrAddr = kImageBase + 0x4107430ull;
+    const std::uintptr_t kRendererPtrAddr = kImageBase + 0x40ed4a0ull;
 
     const std::uintptr_t ptr = *reinterpret_cast<const std::uintptr_t*>(kRendererPtrAddr);
     if (ptr < 0x100000000ull || ptr >= 0x800000000000ull || (ptr & 7ull) != 0) {
