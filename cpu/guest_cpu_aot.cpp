@@ -1485,7 +1485,7 @@ void guest_cpu_init(void* (*map)(size_t size, int prot)) {
     {   // 0411: BB_HLE_FAST=1 turns the HLE fast lane on (off by default until measured)
         const char* hf = std::getenv("BB_HLE_FAST");
         const bool want = hf && std::strcmp(hf, "1") == 0;
-        const bool can = E.stub_fns && E.stub_bytes && !E.trace && !E.gprof;
+        const bool can = E.stub_fns && E.stub_bytes && !E.trace;
         E.hle_fast = want && can;
         std::printf("AOT: HLE fast lane %s\n", E.hle_fast ? "on (BB_HLE_FAST=1)"
                     : want ? "off: BB_AOT_TRACE or BB_GUEST_PROF is set (or no host-function stubs)" : "off (BB_HLE_FAST=1 turns it on)");
