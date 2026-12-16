@@ -139,9 +139,9 @@ jobs:
           )
           t2 = t2.replace(
               'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-10}',
-              'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-10}\nexport BB_UMA_DEMOTE_IDLE_S=${BB_UMA_DEMOTE_IDLE_S:-5}\nexport BB_HOT_PAGES=${BB_HOT_PAGES:-1}\nexport BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-32}\nexport BB_TEXTURE_QUALITY=quarter'
+              'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-10}\nexport BB_UMA_DEMOTE_IDLE_S=${BB_UMA_DEMOTE_IDLE_S:-5}\nexport BB_HOT_PAGES=${BB_HOT_PAGES:-1}\nexport BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-32}\nexport BB_TEXTURE_QUALITY=potato'
           )
-          assert 'BB_TEXTURE_QUALITY=quarter' in t2, "quarter texture patch did not match"
+          assert 'BB_TEXTURE_QUALITY=potato' in t2, "quarter texture patch did not match"
           assert 'BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-32}' in t2, "BB_HOT_PAGES_MB=64 patch did not match"
           assert 'if [ -n "$render" ] && [ -f "$parts/res-scene.bin" ]; then' in t2, "run-bionic res-scene patch did not match"
           p.write_text(t2)

@@ -655,6 +655,9 @@ static u32 WantedSkipLevels() {
         u32 skip = 0;
         if (quality == "half") {
             skip = 1;
+        } else if (quality == "potato" || quality == "eighth") {
+            skip = 3;
+            source = "env";
         } else if (quality == "quarter") {
             skip = 2;
         } else if (quality != "full") {
@@ -666,7 +669,7 @@ static u32 WantedSkipLevels() {
 #endif
         }
         std::printf("Texture quality: %s (%s; BB_TEXTURE_QUALITY=full|half|quarter|auto)\n",
-                    skip == 2 ? "quarter" : skip == 1 ? "half" : "full",
+                    skip >= 3 ? "potato(1/8)" : skip == 2 ? "quarter" : skip == 1 ? "half" : "full",
                     quality.empty() || quality == "auto" ? "auto" : "set");
         return skip;
     }();

@@ -302,7 +302,7 @@ if [ "$(setting vsync)" = 1 ]; then export BB_VSYNC=1; else export BB_VSYNC=0; f
 # in bionic-local.sh overrides.
 if [ -z "${BB_TEXTURE_QUALITY:-}" ]; then
     case $(setting texture_quality) in
-        full|half|quarter) BB_TEXTURE_QUALITY=$(setting texture_quality) ;;
+        full|half|quarter|potato|eighth) BB_TEXTURE_QUALITY=$(setting texture_quality) ;;
         *)
             mem_kb=$(sed -n 's/^MemTotal:[^0-9]*\([0-9]*\).*/\1/p' /proc/meminfo 2>/dev/null | head -n 1)
             # 12 GB phones report ~11.2 GiB, 16 GB ones ~15 GiB.
@@ -313,7 +313,19 @@ export BB_TEXTURE_QUALITY
 export BB_SEKIRO_RES="${BB_SEKIRO_RES:-$(setting sekiro_res_patch)}"
 [ -z "$BB_SEKIRO_RES" ] && export BB_SEKIRO_RES=720p
 export BB_SEKIRO_FPS_PATCH="${BB_SEKIRO_FPS_PATCH:-$(setting sekiro_fps_patch)}"
-[ "$(setting effect_dynamic_shadows)" = 0 ] && export BB_SEKIRO_SKIP_SHADOWS=1
+export BB_SEKIRO_SKIP_SHADOWS="${BB_SEKIRO_SKIP_SHADOWS:-1}"
+export BB_SEKIRO_SKIP_SSAO="${BB_SEKIRO_SKIP_SSAO:-1}"
+export BB_SEKIRO_SKIP_VOLUMETRICS="${BB_SEKIRO_SKIP_VOLUMETRICS:-1}"
+export BB_SEKIRO_SKIP_SSR="${BB_SEKIRO_SKIP_SSR:-1}"
+export BB_SEKIRO_SKIP_MOTION_BLUR="${BB_SEKIRO_SKIP_MOTION_BLUR:-1}"
+export BB_SEKIRO_LOD="${BB_SEKIRO_LOD:-1}"
+export BB_HONEST_LABELS="${BB_HONEST_LABELS:-1}"
+export BB_PIPE_SIGNALS="${BB_PIPE_SIGNALS:-1}"
+export BB_ASYNC_PIPELINE_THREADS="${BB_ASYNC_PIPELINE_THREADS:-4}"
+export BB_COPYFILTER_BATCH_N="${BB_COPYFILTER_BATCH_N:-12}"
+export BB_COPYFILTER_BATCH_US="${BB_COPYFILTER_BATCH_US:-250}"
+export BB_DRAWPIPE_LAZY="${BB_DRAWPIPE_LAZY:-1}"
+export BB_SEMA_FAST="${BB_SEMA_FAST:-1}"
 [ "$(setting effect_ssao)" = 0 ] && export BB_SEKIRO_SKIP_SSAO=1
 [ "$(setting effect_dof)" = 0 ] && export BB_SEKIRO_SKIP_VOLUMETRICS=1
 [ "$(setting effect_ssr)" = 0 ] && export BB_SEKIRO_SKIP_SSR=1
@@ -333,12 +345,12 @@ export DS3_READBACK_EMPTY="${DS3_READBACK_EMPTY:-1}"
 export BB_WAKE_ONE="${BB_WAKE_ONE:-1}"
 export BB_DISPATCH_CACHE="${BB_DISPATCH_CACHE:-1}"
 export BB_HLE_FAST="${BB_HLE_FAST:-1}"
-export BB_SEKIRO_GRASS_DENSITY="${BB_SEKIRO_GRASS_DENSITY:-50}"
+export BB_SEKIRO_GRASS_DENSITY="${BB_SEKIRO_GRASS_DENSITY:-25}"
 export DS3_VI_MERGE="${DS3_VI_MERGE:-1}"
 export BB_SEKIRO_LOD
 : "${BB_SEKIRO_SKIP_FOG:=1}"
 export BB_SEKIRO_SKIP_FOG="${BB_SEKIRO_LOD:-1}"
-export BB_SEKIRO_LOD_RATIO="${BB_SEKIRO_LOD_RATIO:-55}"
+export BB_SEKIRO_LOD_RATIO="${BB_SEKIRO_LOD_RATIO:-25}"
 [ "$(setting effect_motion_blur)" = 0 ] && export BB_SEKIRO_SKIP_MOTION_BLUR="${BB_SEKIRO_SKIP_MOTION_BLUR:-1}"
 # The game's language (language: a PS4 system language id, 1 English US when missing or unknown; the game reads
 # it at start). BB_LANGUAGE in bionic-local.sh overrides.
