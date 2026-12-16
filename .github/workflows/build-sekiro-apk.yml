@@ -133,12 +133,12 @@ jobs:
           assert needle in t2, "BB_GC_BUDGET_MB anchor not found"
           t2 = t2.replace(
               needle,
-              'export BB_STAGING_KEEP_MB="${BB_STAGING_KEEP_MB:-32}"\n'
-              'export BB_GC_BUDGET_MB="${BB_GC_BUDGET_MB:-1024}"\n' + needle,
+              'export BB_STAGING_KEEP_MB="${BB_STAGING_KEEP_MB:-128}"\n'
+              'export BB_GC_BUDGET_MB="${BB_GC_BUDGET_MB:-1792}"\n' + needle,
               1,
           )
           t2 = t2.replace(
-              'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-20}',
+              'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-10}',
               'export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-10}\nexport BB_UMA_DEMOTE_IDLE_S=${BB_UMA_DEMOTE_IDLE_S:-5}\nexport BB_HOT_PAGES=${BB_HOT_PAGES:-1}\nexport BB_HOT_PAGES_MB=${BB_HOT_PAGES_MB:-32}\nexport BB_TEXTURE_QUALITY=quarter'
           )
           assert 'BB_TEXTURE_QUALITY=quarter' in t2, "quarter texture patch did not match"
