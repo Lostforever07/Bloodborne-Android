@@ -212,12 +212,31 @@ void Scheduler::BeginRendering(const RenderState& new_state) {
     }
 
     const auto& db = render_state.depth_stencil_attachment;
+    static const bool store_none_on = [] {
+        const char* env = std::getenv("DS3_STORE_NONE");
+        const bool enabled = env && env[0] == '1';
+        std::printf("GPU: read-only depth and stencil attachments are %s (DS3_STORE_NONE=%d)\n",
+                    enabled ? "not stored (eNone)" : "stored", enabled ? 1 : 0);
+        return enabled;
+    }();
+    const bool ro_depth =
+        db.image_layout == vk::ImageLayout::eDepthStencilReadOnlyOptimal ||
+        db.image_layout == vk::ImageLayout::eDepthReadOnlyOptimal ||
+        db.image_layout == vk::ImageLayout::eDepthReadOnlyStencilAttachmentOptimal;
+    const bool ro_stencil =
+        db.image_layout == vk::ImageLayout::eDepthStencilReadOnlyOptimal ||
+        db.image_layout == vk::ImageLayout::eStencilReadOnlyOptimal ||
+        db.image_layout == vk::ImageLayout::eDepthAttachmentStencilReadOnlyOptimal;
+    const bool depth_clear = db.depth_clear && !resume;
+    const bool stencil_clear = db.stencil_clear && !resume;
     const vk::RenderingAttachmentInfo depth_attachment = {
         .imageView = db.image_view,
         .imageLayout = db.image_layout,
-        .loadOp = db.depth_clear && !resume ? vk::AttachmentLoadOp::eClear
-                                            : vk::AttachmentLoadOp::eLoad,
-        .storeOp = vk::AttachmentStoreOp::eStore,
+        .loadOp = depth_clear ? vk::AttachmentLoadOp::eClear
+                              : vk::AttachmentLoadOp::eLoad,
+        .storeOp = (store_none_on && ro_depth && !depth_clear)
+                       ? vk::AttachmentStoreOp::eNone
+                       : vk::AttachmentStoreOp::eStore,
         .clearValue =
             vk::ClearValue{.depthStencil = vk::ClearDepthStencilValue{.depth = std::bit_cast<float>(
                                                                           db.clear_value[0])}},
@@ -225,9 +244,11 @@ void Scheduler::BeginRendering(const RenderState& new_state) {
     const vk::RenderingAttachmentInfo stencil_attachment = {
         .imageView = db.image_view,
         .imageLayout = db.image_layout,
-        .loadOp = db.stencil_clear && !resume ? vk::AttachmentLoadOp::eClear
-                                              : vk::AttachmentLoadOp::eLoad,
-        .storeOp = vk::AttachmentStoreOp::eStore,
+        .loadOp = stencil_clear ? vk::AttachmentLoadOp::eClear
+                                : vk::AttachmentLoadOp::eLoad,
+        .storeOp = (store_none_on && ro_stencil && !stencil_clear)
+                       ? vk::AttachmentStoreOp::eNone
+                       : vk::AttachmentStoreOp::eStore,
         .clearValue = vk::ClearValue{.depthStencil =
                                          vk::ClearDepthStencilValue{.stencil = db.clear_value[1]}},
     };

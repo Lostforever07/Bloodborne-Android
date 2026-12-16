@@ -308,6 +308,12 @@ export BB_TEX_HOME_FIRST="${BB_TEX_HOME_FIRST:-1}"
 export BB_TEX_HOME_IDLE_S="${BB_TEX_HOME_IDLE_S:-5}"
 [ -z "$BB_SEKIRO_FPS_PATCH" ] && export BB_SEKIRO_FPS_PATCH=60fps
 export BB_UBO="${BB_UBO:-1}"
+export BB_PRESENT_UBWC="${BB_PRESENT_UBWC:-1}"
+export DS3_BIND_ELIDE="${DS3_BIND_ELIDE:-1}"
+export BB_COPYFILTER_BATCH="${BB_COPYFILTER_BATCH:-1}"
+export BB_PREP_SKIP_PASSED="${BB_PREP_SKIP_PASSED:-1}"
+export BB_RO_MERGE="${BB_RO_MERGE:-1}"
+export DS3_STORE_NONE="${DS3_STORE_NONE:-1}"
 # The game's language (language: a PS4 system language id, 1 English US when missing or unknown; the game reads
 # it at start). BB_LANGUAGE in bionic-local.sh overrides.
 if [ -z "${BB_LANGUAGE:-}" ]; then

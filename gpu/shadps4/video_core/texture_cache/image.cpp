@@ -7,6 +7,7 @@
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_runtime.h"
+#include <unordered_set>
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/texture_cache/blit_helper.h"
 #include "video_core/texture_cache/image.h"
@@ -242,11 +243,99 @@ ImageView& Image::FindView(const ImageViewInfo& view_info, bool ensure_guest_sam
     return (*slot_image_views)[view_id];
 }
 
+// DS3 port (0510, BB_RO_MERGE=1; off unless set; docs/analysis/fable_review_0509_and_ideas_2026-12-11.md 2.2): a read
+// after a read in the same read-only layout needs no barrier (no hazard, no layout change), but the tracked access mask
+// differed: a draw that samples the depth image that is also its read-only depth attachment asked for ShaderRead, then
+// DepthStencilAttachmentRead|Write, at every draw, and each change was a barrier that ended the render pass (the
+// game's 640x360 effects pass restarted at every draw: 14 draws in 14 segments, q417t). With the switch, two
+// read-only uses of the same read-only layout are merged into the tracked state (access and stages ORed) instead.
+// DepthStencilAttachmentWrite counts as a read here: a depth attachment in a read-only layout cannot be written (the
+// rasterizer picks a writable layout for any depth or stencil write). BB_RO_MERGE_LOG=1 logs each distinct barrier of
+// a depth image (guest address, layouts, access masks), at most 400 lines.
+// 0510b (Fable code review docs/analysis/fable_review_0510_2026-12-11.md, F1-F5): a pure read of a read-only depth layout
+// is widened to every read the merge may add later (sampled and attachment reads, with explicit shader stages), so the
+// barrier into the layout covers them (F1); only reads merge, by a whitelist, and the depth attachment asks for the read
+// alone when it is read-only and not cleared (F2, vk_rasterizer.cpp); the partial path keeps merged bits when it
+// collapses (F3); the full path merges before its equality test (F4).
+bool RoMergeOn() {
+    static const bool on = [] {
+        const char* v = std::getenv("BB_RO_MERGE");
+        return v && v[0] == '1';
+    }();
+    return on;
+}
+namespace {
+bool RoMergeEnabled() {
+    return RoMergeOn();
+}
+constexpr vk::AccessFlags2 kRoReads =
+    vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderSampledRead |
+    vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eInputAttachmentRead;
+bool IsReadOnlyDepthLayout(vk::ImageLayout layout) {
+    return layout == vk::ImageLayout::eDepthStencilReadOnlyOptimal ||
+           layout == vk::ImageLayout::eDepthReadOnlyOptimal;
+}
+void RoWiden(const ImageInfo& info, vk::ImageLayout dst_layout, vk::AccessFlags2& dst_mask,
+             vk::PipelineStageFlags2& dst_stage) {
+    if (!RoMergeOn() || !info.props.is_depth || !IsReadOnlyDepthLayout(dst_layout) || (dst_mask & ~kRoReads)) {
+        return;
+    }
+    dst_mask |= vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eDepthStencilAttachmentRead;
+    dst_stage |= vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests |
+                 vk::PipelineStageFlagBits2::eVertexShader | vk::PipelineStageFlagBits2::eFragmentShader |
+                 vk::PipelineStageFlagBits2::eComputeShader;
+}
+bool RoMergeLogEnabled() {
+    static const bool on = [] {
+        const char* v = std::getenv("BB_RO_MERGE_LOG");
+        return v && v[0] == '1';
+    }();
+    return on;
+}
+bool IsReadOnlyLayout(vk::ImageLayout layout) {
+    return layout == vk::ImageLayout::eDepthStencilReadOnlyOptimal ||
+           layout == vk::ImageLayout::eDepthReadOnlyOptimal ||
+           layout == vk::ImageLayout::eShaderReadOnlyOptimal;
+}
+/// True (and the state updated) when the request is a read after a read in the same read-only layout.
+template <typename State>
+bool RoMerge(State& state, vk::ImageLayout dst_layout, vk::AccessFlags2 dst_mask, vk::PipelineStageFlags2 dst_stage) {
+    if (!RoMergeEnabled() || state.layout != dst_layout || !IsReadOnlyLayout(dst_layout)) {
+        return false;
+    }
+    if ((state.access_mask & ~kRoReads) || (dst_mask & ~kRoReads)) { // 0510b F2, F5: reads only
+        return false;
+    }
+    state.access_mask |= dst_mask;
+    state.pl_stage |= dst_stage;
+    return true;
+}
+void RoMergeLog(const ImageInfo& info, vk::ImageLayout old_layout, vk::ImageLayout new_layout,
+                vk::AccessFlags2 old_mask, vk::AccessFlags2 new_mask) {
+    if (!RoMergeLogEnabled() || !info.props.is_depth) {
+        return;
+    }
+    static std::mutex log_mutex;
+    static std::unordered_set<u64> seen;
+    const u64 key = info.guest_address ^ (u64(old_layout) << 40) ^ (u64(new_layout) << 48) ^
+                    (u64(static_cast<VkFlags64>(old_mask)) << 8) ^ (u64(static_cast<VkFlags64>(new_mask)) << 24);
+    std::scoped_lock lock{log_mutex};
+    if (seen.size() >= 400 || !seen.insert(key).second) {
+        return;
+    }
+    std::printf("RO merge: depth barrier image %llx %ux%u layout %d -> %d access %llx -> %llx\n",
+                static_cast<unsigned long long>(info.guest_address), info.size.width, info.size.height,
+                int(old_layout), int(new_layout), static_cast<unsigned long long>(static_cast<VkFlags64>(old_mask)),
+                static_cast<unsigned long long>(static_cast<VkFlags64>(new_mask)));
+}
+} // namespace
+
 void Image::GetBarriers(Barriers& barriers, vk::ImageLayout dst_layout, vk::AccessFlags2 dst_mask,
                         vk::PipelineStageFlags2 dst_stage,
                         std::optional<SubresourceRange> subres_range) {
     auto& last_state = backing->state;
     auto& subresource_states = backing->subresource_states;
+    RoWiden(info, dst_layout, dst_mask, dst_stage); // DS3 port (0510b, F1)
 
     const bool needs_partial_transition =
         subres_range &&
@@ -285,7 +374,11 @@ void Image::GetBarriers(Barriers& barriers, vk::ImageLayout dst_layout, vk::Acce
                                              vk::AccessFlagBits2::eShaderWrite |
                                              vk::AccessFlagBits2::eMemoryWrite;
                 const bool is_write = static_cast<bool>(state.access_mask & write_flags);
+                if (RoMerge(state, dst_layout, dst_mask, dst_stage)) {
+                    continue; // DS3 port (0510)
+                }
                 if (state.layout != dst_layout || state.access_mask != dst_mask || is_write) {
+                    RoMergeLog(info, state.layout, dst_layout, state.access_mask, dst_mask);
                     barriers.emplace_back(vk::ImageMemoryBarrier2{
                         .srcStageMask = state.pl_stage,
                         .srcAccessMask = state.access_mask,
@@ -312,6 +405,12 @@ void Image::GetBarriers(Barriers& barriers, vk::ImageLayout dst_layout, vk::Acce
         }
 
         if (!needs_partial_transition) {
+            if (RoMergeOn() && IsReadOnlyLayout(dst_layout)) { // DS3 port (0510b, F3): keep the merged bits
+                for (const auto& state : subresource_states) {
+                    dst_mask |= state.access_mask;
+                    dst_stage |= state.pl_stage;
+                }
+            }
             subresource_states.clear();
         }
     } else { // Full resource transition
@@ -319,9 +418,13 @@ void Image::GetBarriers(Barriers& barriers, vk::ImageLayout dst_layout, vk::Acce
                                      vk::AccessFlagBits2::eShaderWrite |
                                      vk::AccessFlagBits2::eMemoryWrite;
         const bool is_write = static_cast<bool>(last_state.access_mask & write_flags);
+        if (RoMerge(last_state, dst_layout, dst_mask, dst_stage)) {
+            return; // DS3 port (0510; 0510b F4: before the equality test, so stages are ORed)
+        }
         if (last_state.layout == dst_layout && last_state.access_mask == dst_mask && !is_write) {
             return;
         }
+        RoMergeLog(info, last_state.layout, dst_layout, last_state.access_mask, dst_mask);
 
         barriers.emplace_back(vk::ImageMemoryBarrier2{
             .srcStageMask = last_state.pl_stage,

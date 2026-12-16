@@ -4235,12 +4235,20 @@ RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
                                     ? vk::ImageLayout::eDepthReadOnlyStencilAttachmentOptimal
                                 : has_stencil ? vk::ImageLayout::eDepthStencilReadOnlyOptimal
                                               : vk::ImageLayout::eDepthReadOnlyOptimal;
+        // DS3 port (0510b, BB_RO_MERGE=1; Fable review F2): a read-only depth attachment that is not cleared asks for
+        // the read alone, so the image barriers' read-after-read merge (image.cpp) can join it with sampled reads; a
+        // clear (loadOp Clear in a read-only layout) keeps the write bit and never merges.
+        const bool ro_layout = new_layout == vk::ImageLayout::eDepthStencilReadOnlyOptimal ||
+                               new_layout == vk::ImageLayout::eDepthReadOnlyOptimal;
+        const bool ro_pure = VideoCore::RoMergeOn() && ro_layout && !is_depth_clear &&
+                             !(has_stencil && is_stencil_clear);
+        const vk::AccessFlags2 db_access =
+            ro_pure ? vk::AccessFlags2{vk::AccessFlagBits2::eDepthStencilAttachmentRead}
+                    : vk::AccessFlagBits2::eDepthStencilAttachmentWrite | vk::AccessFlagBits2::eDepthStencilAttachmentRead;
         if (!reduced) needs_barrier |= runtime.Transit(&image, new_layout,
                                          vk::PipelineStageFlagBits2::eEarlyFragmentTests |
                                              vk::PipelineStageFlagBits2::eLateFragmentTests,
-                                         vk::AccessFlagBits2::eDepthStencilAttachmentWrite |
-                                             vk::AccessFlagBits2::eDepthStencilAttachmentRead,
-                                         desc.view_info.range);
+                                         db_access, desc.view_info.range);
 
         state.width = std::min<u32>(state.width, image.info.size.width);
         state.height = std::min<u32>(state.height, image.info.size.height);

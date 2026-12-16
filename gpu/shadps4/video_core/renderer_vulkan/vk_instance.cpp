@@ -21,6 +21,181 @@
 #include "video_core/renderer_vulkan/vk_platform.h"
 
 #include <vk_mem_alloc.h>
+#include <atomic>
+#include <chrono>
+#include <cstring>
+#include <mutex>
+#include <unordered_map>
+
+// DS3 port (0247): DS3_BIND_ELIDE=count|1 - graphics pipeline binds of the pipeline a command
+// buffer already has bound. The renderer binds the pipeline for every draw, and Turnip's
+// tu_CmdBindPipeline has no same-pipeline early-out: it dirties descriptors, constants and program
+// and emits the program and static-state draw-state groups again. On the Thor the G-buffer's ~458
+// direct draws a frame cost ~10-13 us each beyond their vertices and pixels (q89/q91 and the Fable
+// review). =count counts them (a 5-s "Pipeline binds" line); =1 also skips them. Hooks in the
+// device dispatcher, which every C Vulkan call of the tree reaches through the shim's forwarders;
+// what a command buffer has bound is forgotten at its begin and end, at every render pass begin
+// and end, and at vkCmdExecuteCommands, so a bind this cannot see (a library holding the driver's
+// own pointers: the overlay, FidelityFX) can only cost a skip inside one render pass, where those
+// libraries do not draw between the game's draws. Default off (no hooks).
+namespace Ds3BindElide {
+namespace {
+std::mutex mutex;
+std::unordered_map<VkCommandBuffer, VkPipeline> bound; ///< the graphics pipeline last bound
+bool skip = false;
+std::atomic<u64> binds{0}, same{0};
+std::atomic<s64> last_report_ns{0};
+PFN_vkCmdBindPipeline real_bind = nullptr;
+PFN_vkBeginCommandBuffer real_begin = nullptr;
+PFN_vkEndCommandBuffer real_end = nullptr;
+PFN_vkCmdExecuteCommands real_execute = nullptr;
+PFN_vkCmdBeginRendering real_begin_rendering = nullptr, real_begin_rendering_khr = nullptr;
+PFN_vkCmdEndRendering real_end_rendering = nullptr, real_end_rendering_khr = nullptr;
+PFN_vkCmdBeginRenderPass real_begin_pass = nullptr;
+PFN_vkCmdBeginRenderPass2 real_begin_pass2 = nullptr, real_begin_pass2_khr = nullptr;
+PFN_vkCmdEndRenderPass real_end_pass = nullptr;
+PFN_vkCmdEndRenderPass2 real_end_pass2 = nullptr, real_end_pass2_khr = nullptr;
+
+void Forget(VkCommandBuffer cmdbuf) {
+    std::scoped_lock lk{mutex};
+    bound.erase(cmdbuf);
+}
+
+void Report() {
+    const s64 now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        std::chrono::steady_clock::now().time_since_epoch())
+                        .count();
+    s64 last = last_report_ns.load(std::memory_order_relaxed);
+    if (last != 0 && now - last < 5'000'000'000LL) {
+        return;
+    }
+    if (!last_report_ns.compare_exchange_strong(last, now)) {
+        return;
+    }
+    const u64 n = binds.exchange(0);
+    const u64 m = same.exchange(0);
+    if (last == 0) {
+        return; // the first call starts the clock
+    }
+    std::printf("Pipeline binds (%.1f s): %llu graphics binds, %llu of them the pipeline already "
+                "bound (%s)\n",
+                double(now - last) / 1e9, (unsigned long long)n, (unsigned long long)m,
+                skip ? "skipped: DS3_BIND_ELIDE=1" : "counted only: DS3_BIND_ELIDE=count");
+}
+
+VKAPI_ATTR void VKAPI_CALL Bind(VkCommandBuffer cmdbuf, VkPipelineBindPoint point,
+                                VkPipeline pipeline) {
+    if (point == VK_PIPELINE_BIND_POINT_GRAPHICS) {
+        bool repeat;
+        {
+            std::scoped_lock lk{mutex};
+            auto [it, inserted] = bound.try_emplace(cmdbuf, pipeline);
+            repeat = !inserted && it->second == pipeline;
+            it->second = pipeline;
+        }
+        same.fetch_add(repeat ? 1 : 0, std::memory_order_relaxed);
+        if (((binds.fetch_add(1, std::memory_order_relaxed) + 1) & 1023) == 0) {
+            Report();
+        }
+        if (repeat && skip) {
+            return;
+        }
+    }
+    real_bind(cmdbuf, point, pipeline);
+}
+VKAPI_ATTR VkResult VKAPI_CALL Begin(VkCommandBuffer cmdbuf, const VkCommandBufferBeginInfo* info) {
+    Forget(cmdbuf);
+    return real_begin(cmdbuf, info);
+}
+VKAPI_ATTR VkResult VKAPI_CALL End(VkCommandBuffer cmdbuf) {
+    Forget(cmdbuf);
+    return real_end(cmdbuf);
+}
+VKAPI_ATTR void VKAPI_CALL Execute(VkCommandBuffer cmdbuf, uint32_t count,
+                                   const VkCommandBuffer* buffers) {
+    Forget(cmdbuf);
+    real_execute(cmdbuf, count, buffers);
+}
+VKAPI_ATTR void VKAPI_CALL BeginRendering(VkCommandBuffer cmdbuf, const VkRenderingInfo* info) {
+    Forget(cmdbuf);
+    real_begin_rendering(cmdbuf, info);
+}
+VKAPI_ATTR void VKAPI_CALL BeginRenderingKhr(VkCommandBuffer cmdbuf, const VkRenderingInfo* info) {
+    Forget(cmdbuf);
+    real_begin_rendering_khr(cmdbuf, info);
+}
+VKAPI_ATTR void VKAPI_CALL EndRendering(VkCommandBuffer cmdbuf) {
+    Forget(cmdbuf);
+    real_end_rendering(cmdbuf);
+}
+VKAPI_ATTR void VKAPI_CALL EndRenderingKhr(VkCommandBuffer cmdbuf) {
+    Forget(cmdbuf);
+    real_end_rendering_khr(cmdbuf);
+}
+VKAPI_ATTR void VKAPI_CALL BeginPass(VkCommandBuffer cmdbuf, const VkRenderPassBeginInfo* info,
+                                     VkSubpassContents contents) {
+    Forget(cmdbuf);
+    real_begin_pass(cmdbuf, info, contents);
+}
+VKAPI_ATTR void VKAPI_CALL BeginPass2(VkCommandBuffer cmdbuf, const VkRenderPassBeginInfo* info,
+                                      const VkSubpassBeginInfo* subpass) {
+    Forget(cmdbuf);
+    real_begin_pass2(cmdbuf, info, subpass);
+}
+VKAPI_ATTR void VKAPI_CALL BeginPass2Khr(VkCommandBuffer cmdbuf, const VkRenderPassBeginInfo* info,
+                                         const VkSubpassBeginInfo* subpass) {
+    Forget(cmdbuf);
+    real_begin_pass2_khr(cmdbuf, info, subpass);
+}
+VKAPI_ATTR void VKAPI_CALL EndPass(VkCommandBuffer cmdbuf) {
+    Forget(cmdbuf);
+    real_end_pass(cmdbuf);
+}
+VKAPI_ATTR void VKAPI_CALL EndPass2(VkCommandBuffer cmdbuf, const VkSubpassEndInfo* info) {
+    Forget(cmdbuf);
+    real_end_pass2(cmdbuf, info);
+}
+VKAPI_ATTR void VKAPI_CALL EndPass2Khr(VkCommandBuffer cmdbuf, const VkSubpassEndInfo* info) {
+    Forget(cmdbuf);
+    real_end_pass2_khr(cmdbuf, info);
+}
+} // namespace
+
+template <typename Dispatcher>
+void Install(Dispatcher& d) {
+    const char* env = std::getenv("DS3_BIND_ELIDE");
+    const bool on = env && env[0] == '1';
+    const bool count = env && std::strcmp(env, "count") == 0;
+    std::printf("Pipeline bind elision: %s (DS3_BIND_ELIDE=count: count graphics binds of the "
+                "pipeline already bound; =1: also skip them)\n",
+                on ? "on" : count ? "counting" : "off");
+    if (!on && !count) {
+        return;
+    }
+    skip = on;
+#define DS3_BIND_HOOK(member, hook, real)                                                          \
+    if (d.member) {                                                                                \
+        real = d.member;                                                                           \
+        d.member = hook;                                                                           \
+    }
+    DS3_BIND_HOOK(vkBeginCommandBuffer, Begin, real_begin)
+    DS3_BIND_HOOK(vkEndCommandBuffer, End, real_end)
+    DS3_BIND_HOOK(vkCmdExecuteCommands, Execute, real_execute)
+    DS3_BIND_HOOK(vkCmdBeginRendering, BeginRendering, real_begin_rendering)
+    DS3_BIND_HOOK(vkCmdBeginRenderingKHR, BeginRenderingKhr, real_begin_rendering_khr)
+    DS3_BIND_HOOK(vkCmdEndRendering, EndRendering, real_end_rendering)
+    DS3_BIND_HOOK(vkCmdEndRenderingKHR, EndRenderingKhr, real_end_rendering_khr)
+    DS3_BIND_HOOK(vkCmdBeginRenderPass, BeginPass, real_begin_pass)
+    DS3_BIND_HOOK(vkCmdBeginRenderPass2, BeginPass2, real_begin_pass2)
+    DS3_BIND_HOOK(vkCmdBeginRenderPass2KHR, BeginPass2Khr, real_begin_pass2_khr)
+    DS3_BIND_HOOK(vkCmdEndRenderPass, EndPass, real_end_pass)
+    DS3_BIND_HOOK(vkCmdEndRenderPass2, EndPass2, real_end_pass2)
+    DS3_BIND_HOOK(vkCmdEndRenderPass2KHR, EndPass2Khr, real_end_pass2_khr)
+    // The bind last: every way a command buffer's state ends is hooked before any bind is seen.
+    DS3_BIND_HOOK(vkCmdBindPipeline, Bind, real_bind)
+#undef DS3_BIND_HOOK
+}
+} // namespace Ds3BindElide
 
 namespace Vulkan {
 
@@ -837,6 +1012,8 @@ bool Instance::CreateDevice() {
     device = std::move(dev);
 
     VULKAN_HPP_DEFAULT_DISPATCHER.init(*device);
+    // DS3 port (0247): DS3_BIND_ELIDE (redundant graphics pipeline binds counted or skipped).
+    Ds3BindElide::Install(VULKAN_HPP_DEFAULT_DISPATCHER);
     if (Dlss* dlss = Dlss::Get()) {
         dlss->Initialize(*instance, physical_device, *device);
     }

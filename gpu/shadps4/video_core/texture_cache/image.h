@@ -26,6 +26,9 @@ VK_DEFINE_HANDLE(VmaAllocator)
 
 namespace VideoCore {
 
+/// DS3 port (0510b): BB_RO_MERGE=1 (image.cpp): read-after-read merge of image barriers.
+bool RoMergeOn();
+
 enum ImageFlagBits : u32 {
     Empty = 0,
     MaybeCpuDirty = 1 << 0, ///< The page this image is in was touched before the image address

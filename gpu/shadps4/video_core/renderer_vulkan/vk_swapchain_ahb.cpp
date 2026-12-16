@@ -20,9 +20,31 @@ namespace Vulkan {
 namespace {
 
 constexpr u32 AhbFormat = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
-constexpr u64 AhbUsage = AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT |
-                         AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
-                         AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
+constexpr u64 AhbBaseUsage = AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT |
+                             AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
+                             AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
+
+/// DS3 port (0245): BB_PRESENT_UBWC=1 asks Qualcomm's gralloc for UBWC (compressed) present buffers
+/// through its private usage bit (GRALLOC_USAGE_PRIVATE_ALLOC_UBWC = AHARDWAREBUFFER_USAGE_VENDOR_0).
+/// On the Galaxy S10 the linear RGBA_8888 present layer needs a 90-degree rotation into the portrait
+/// panel that its display hardware does not take for linear buffers, so SurfaceFlinger composited
+/// every frame with the GPU (q87/q92b: 779 of 779 frames CLIENT, ~1.3 ms of GPU a game frame and
+/// 30-48 ms from composition start to its fence behind the game's GPU work); the activity's own UBWC
+/// layer was composited by the display hardware. Mesa's gralloc layer reads the buffer's UBWC flag
+/// (u_gralloc_qcom / u_gralloc_fallback), so Turnip renders the imported buffer compressed. Other
+/// grallocs ignore the vendor bit or refuse the allocation; a refusal falls back to the base usage.
+/// Default off.
+u64 AhbUsage() {
+    static const u64 usage = [] {
+        const char* env = std::getenv("BB_PRESENT_UBWC");
+        const bool ubwc = env && env[0] == '1';
+        std::printf("Present buffers: %s (BB_PRESENT_UBWC=1: Qualcomm's UBWC usage bit, so the display "
+                    "hardware can rotate them)\n",
+                    ubwc ? "UBWC requested" : "base usage");
+        return ubwc ? (AhbBaseUsage | AHARDWAREBUFFER_USAGE_VENDOR_0) : AhbBaseUsage;
+    }();
+    return usage;
+}
 
 /// BB_PRESENT_BUFFERS: the number of buffers (3 by default: one shown, one pending, one rendered).
 /// With Lossless Scaling frame generation (multiplier 2-4) a cycle holds one buffer per frame it shows
@@ -152,9 +174,16 @@ void Swapchain::CreateBuffer(u32 index) {
         .height = height,
         .layers = 1,
         .format = AhbFormat,
-        .usage = AhbUsage,
+        .usage = AhbUsage(),
     };
-    const int allocated = AHardwareBuffer_allocate(&desc, &buffer.ahb);
+    int allocated = AHardwareBuffer_allocate(&desc, &buffer.ahb);
+    if ((allocated != 0 || !buffer.ahb) && AhbUsage() != AhbBaseUsage) {
+        // DS3 port (0245): a gralloc that refuses the vendor bit gets the base usage.
+        std::printf("Present buffers: the UBWC usage was refused (%d): base usage\n", allocated);
+        AHardwareBuffer_Desc base = desc;
+        base.usage = AhbBaseUsage;
+        allocated = AHardwareBuffer_allocate(&base, &buffer.ahb);
+    }
     ASSERT_MSG(allocated == 0 && buffer.ahb, "AHardwareBuffer_allocate {}x{} failed: {}", width,
                height, allocated);
 

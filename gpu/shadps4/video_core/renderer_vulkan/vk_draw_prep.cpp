@@ -235,6 +235,43 @@ std::shared_ptr<DrawPreparation::Submission> DrawPreparation::Build(
     return submission;
 }
 
+namespace {
+/// DS3 port (0376): BB_PREP_SKIP_PASSED=1 (default off), audit #2. The workers' skip test is per submission (a
+/// submission the GPU thread has passed is not prepared), so in the submission the GPU thread is decoding they
+/// still prepare draws it has already taken (DECISIONS 0293: 50-77% of prepared pipelines used). With the switch
+/// the GPU thread publishes how many draws of its current submission it has taken (NextDraw), and a worker in that
+/// submission skips each draw below that count plus BB_PREP_SKIP_MARGIN (default 2: the draw being taken and the
+/// next are not ready in time either). A skipped draw stays Pending: the GPU thread takes the regular path for it,
+/// as for any draw not prepared in time. One DrawPreparation exists (Liverpool's), so these are file statics.
+struct PrepSkip {
+    bool on = false;
+    u32 margin = 2;
+    std::atomic<u32> gpu_taken{0}; ///< draws of the GPU thread's current submission taken (NextDraw)
+    std::atomic<u64> prepared{0}, skipped{0};
+    std::chrono::steady_clock::time_point next_log{};
+};
+PrepSkip& Skip() {
+    static PrepSkip skip;
+    static const bool read = [] {
+        PrepSkip& s = skip;
+        const char* e = std::getenv("BB_PREP_SKIP_PASSED");
+        s.on = e && e[0] == '1' && e[1] == 0;
+        if (const char* m = std::getenv("BB_PREP_SKIP_MARGIN")) {
+            s.margin = u32(std::clamp(std::atoi(m), 0, 64));
+        }
+        if (s.on) {
+            std::printf("Draw preparation: skip passed draws on (BB_PREP_SKIP_PASSED=1: a worker in the submission the "
+                        "GPU thread decodes skips the draws it has taken, plus %u; a line a minute)\n",
+                        s.margin);
+            std::fflush(stdout);
+        }
+        return true;
+    }();
+    (void)read;
+    return skip;
+}
+} // namespace
+
 void DrawPreparation::Enqueue(u64 seq, std::shared_ptr<Submission> submission) {
     if (!submission) {
         return;
@@ -252,6 +289,10 @@ void DrawPreparation::BeginSubmission(u64 seq, const AmdGpu::Regs& regs, u64 reg
     current.reset();
     if (!Enabled()) {
         return;
+    }
+    if (Skip().on) {
+        // DS3 port (0376): before gpu_seq's release, so a worker that sees `seq` sees this submission's count.
+        Skip().gpu_taken.store(0, std::memory_order_relaxed);
     }
     gpu_seq.store(seq, std::memory_order_release);
     std::scoped_lock lk{mutex};
@@ -298,6 +339,9 @@ const PreparedDraw* DrawPreparation::NextDraw() {
         return nullptr;
     }
     const PreparedDraw* draw = &current->draws[current_draw++];
+    if (Skip().on) {
+        Skip().gpu_taken.store(current_draw, std::memory_order_relaxed); // DS3 port (0376)
+    }
     if (BbToggle::Disabled(BbToggle::DrawPreparation)) {
         return nullptr;
     }
@@ -390,6 +434,7 @@ void DrawPreparation::WorkerLoop(std::stop_token stop, u32 index) {
     sel.worker = &prep_worker;
     FlatArena arena;
     std::vector<std::shared_ptr<Submission>> path;
+    PrepSkip& skip = Skip(); // DS3 port (0376)
 
     // The nearest scanned buffer the GPU thread has not reached and no worker has claimed.
     const auto claimable = [&]() -> std::shared_ptr<Submission> {
@@ -435,6 +480,7 @@ void DrawPreparation::WorkerLoop(std::stop_token stop, u32 index) {
         path.clear();
         u64 checksum = target->start_checksum;
         u32 ordinal = 0;
+        u64 prepared_here = 0, skipped_here = 0; // DS3 port (0376)
         arena = FlatArena{};
         ForEachPacket(target->commands, [&](const AmdGpu::PM4Header* header) {
             AmdGpu::Liverpool::ApplyGraphicsRegisterPacket(*regs, header, checksum);
@@ -442,7 +488,16 @@ void DrawPreparation::WorkerLoop(std::stop_token stop, u32 index) {
                 return;
             }
             // Past the GPU thread the draws are no longer worth preparing.
-            if (ordinal < target->num_draws &&
+            // DS3 port (0376): BB_PREP_SKIP_PASSED, also the draws the GPU thread has taken in its current submission.
+            bool passed = false;
+            if (skip.on && ordinal < target->num_draws) {
+                const u64 gpu = gpu_seq.load(std::memory_order_acquire);
+                passed = target->seq < gpu ||
+                         (target->seq == gpu &&
+                          ordinal < skip.gpu_taken.load(std::memory_order_relaxed) + skip.margin);
+                ++(passed ? skipped_here : prepared_here);
+            }
+            if (ordinal < target->num_draws && !passed &&
                 target->seq >= gpu_seq.load(std::memory_order_acquire)) {
                 auto& draw = target->draws[ordinal];
                 prep_worker.stages.clear();
@@ -480,6 +535,23 @@ void DrawPreparation::WorkerLoop(std::stop_token stop, u32 index) {
         // The arena's chunks live as long as the submission.
         target->flat_chunks = std::move(arena.chunks);
         position = target->seq + 1;
+        if (skip.on) { // DS3 port (0376): the minute line
+            skip.prepared.fetch_add(prepared_here, std::memory_order_relaxed);
+            skip.skipped.fetch_add(skipped_here, std::memory_order_relaxed);
+            const auto now = std::chrono::steady_clock::now();
+            std::scoped_lock lk{mutex};
+            if (skip.next_log == std::chrono::steady_clock::time_point{}) {
+                skip.next_log = now + std::chrono::seconds(60);
+            } else if (now >= skip.next_log) {
+                skip.next_log = now + std::chrono::seconds(60);
+                const u64 p = skip.prepared.exchange(0), k = skip.skipped.exchange(0);
+                std::printf("Draw preparation (BB_PREP_SKIP_PASSED): %llu draws reached by the workers in 60 s, %llu "
+                            "skipped as passed (%.0f%%), %llu not skipped\n",
+                            (unsigned long long)(p + k), (unsigned long long)k, p + k ? 100.0 * k / (p + k) : 0.0,
+                            (unsigned long long)p);
+                std::fflush(stdout);
+            }
+        }
     }
 }
 
